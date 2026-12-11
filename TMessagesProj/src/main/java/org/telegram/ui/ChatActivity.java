@@ -33463,8 +33463,18 @@ public class ChatActivity extends BaseFragment implements
                                             }
                                             args.putInt("report_reaction_message_id", primaryMessage.getId());
                                             args.putLong("report_reaction_from_dialog_id", dialog_id);
-                                            ProfileActivity fragment = new ProfileActivity(args);
-                                            presentFragment(fragment);
+                                            if (userId > 0) {
+                                                args.putLong("user_id", userId);
+                                                if (currentChat != null) {
+                                                    args.putLong("from_group_id", currentChat.id);
+                                                }
+                                                TLRPC.User user = getMessagesController().getUser(userId);
+                                                presentUserProfileFragment(args, user, false);
+                                            } else {
+                                                args.putLong("chat_id", -userId);
+                                                ProfileActivity fragment = new ProfileActivity(args);
+                                                presentFragment(fragment);
+                                            }
                                             closeMenu();
                                         }).setOnHeightChangedListener((view, newHeight) -> {
                                             cachedHeights.put(position, head + newHeight);
@@ -33546,17 +33556,22 @@ public class ChatActivity extends BaseFragment implements
                                 })
                                 .setOnProfileSelectedListener((view, userId, messagePeerReaction) -> {
                                     Bundle args = new Bundle();
-                                    if (userId > 0) {
-                                        args.putLong("user_id", userId);
-                                    } else {
-                                        args.putLong("chat_id", -userId);
-                                    }
                                     if (!(messagePeerReaction == null || messagePeerReaction.reaction == null)) {
                                         args.putInt("report_reaction_message_id", primaryMessage.getId());
                                         args.putLong("report_reaction_from_dialog_id", dialog_id);
                                     }
-                                    ProfileActivity fragment = new ProfileActivity(args);
-                                    presentFragment(fragment);
+                                    if (userId > 0) {
+                                        args.putLong("user_id", userId);
+                                        if (currentChat != null) {
+                                            args.putLong("from_group_id", currentChat.id);
+                                        }
+                                        TLRPC.User user = getMessagesController().getUser(userId);
+                                        presentUserProfileFragment(args, user, false);
+                                    } else {
+                                        args.putLong("chat_id", -userId);
+                                        ProfileActivity fragment = new ProfileActivity(args);
+                                        presentFragment(fragment);
+                                    }
                                     closeMenu();
                                 })
                                 .setOnProfileLongSelectedListener((view, userId, messagePeerReaction) -> {
@@ -33664,7 +33679,6 @@ public class ChatActivity extends BaseFragment implements
                     FrameLayout backContainer = new FrameLayout(contentView.getContext());
 
                     LinearLayout linearLayout = new LinearLayout(contentView.getContext());
-                    linearLayout.setBackgroundColor(getThemedColor(Theme.key_actionBarDefaultSubmenuBackground));
                     linearLayout.setOrientation(LinearLayout.VERTICAL);
                     RecyclerListView listView2 = finalMessageSeenView.createListView();
                     backContainer.addView(cell);
@@ -33693,6 +33707,12 @@ public class ChatActivity extends BaseFragment implements
                                 Bundle args = new Bundle();
                                 if (object instanceof TLRPC.User) {
                                     args.putLong("user_id", ((TLRPC.User) object).id);
+                                    if (currentChat != null) {
+                                        args.putLong("from_group_id", currentChat.id);
+                                    }
+                                    presentUserProfileFragment(args, (TLRPC.User) object, false);
+                                    closeMenu();
+                                    return;
                                 } else if (object instanceof TLRPC.Chat) {
                                     args.putLong("chat_id", ((TLRPC.Chat) object).id);
                                 }
@@ -33726,11 +33746,15 @@ public class ChatActivity extends BaseFragment implements
                         Bundle args = new Bundle();
                         if (object instanceof TLRPC.User) {
                             args.putLong("user_id", ((TLRPC.User) object).id);
+                            if (currentChat != null) {
+                                args.putLong("from_group_id", currentChat.id);
+                            }
+                            presentUserProfileFragment(args, (TLRPC.User) object, false);
                         } else if (object instanceof TLRPC.Chat) {
                             args.putLong("chat_id", ((TLRPC.Chat) object).id);
+                            ProfileActivity fragment = new ProfileActivity(args);
+                            presentFragment(fragment);
                         }
-                        ProfileActivity fragment = new ProfileActivity(args);
-                        presentFragment(fragment);
                     });
 
                     foregroundIndex[0] = popupLayout.addViewToSwipeBack(linearLayout);
@@ -42839,10 +42863,7 @@ public class ChatActivity extends BaseFragment implements
                     args.putLong("from_group_id", currentChat.id);
                 }
                 if (!user.bot) LastSeenHelper.saveLastSeenFromLoadedMessages(getCurrentAccount(), user.id, getUserConfig().getClientUserId(), messages, chatAdapter);
-                ProfileActivity fragment = new ProfileActivity(args);
-                fragment.setPlayProfileAnimation(currentUser != null && currentUser.id == user.id ? 1 : 0);
-                AndroidUtilities.setAdjustResizeToNothing(getParentActivity(), classGuid);
-                presentFragment(fragment);
+                presentUserProfileFragment(args, user, expandPhoto);
             }
         }
 
@@ -45263,9 +45284,7 @@ public class ChatActivity extends BaseFragment implements
             if (user != null && !user.bot) {
                 LastSeenHelper.saveLastSeenFromLoadedMessages(getCurrentAccount(), uid, getUserConfig().getClientUserId(), messages, chatAdapter);
             }
-            ProfileActivity fragment = new ProfileActivity(args);
-            fragment.setPlayProfileAnimation(currentUser != null && currentUser.id == uid ? 1 : 0);
-            presentFragment(fragment);
+            presentUserProfileFragment(args, user, false);
         } else {
             Bundle args = new Bundle();
             args.putLong("user_id", uid);
@@ -45275,6 +45294,61 @@ public class ChatActivity extends BaseFragment implements
             args.putBoolean("my_profile", true);
             presentFragment(new ProfileActivity(args, null));
         }
+    }
+
+    private void presentUserProfileFragment(Bundle args, TLRPC.User user, boolean expandPhoto) {
+        long uid = args.getLong("user_id");
+        if (currentChat != null && user != null && !user.bot) {
+            if (chatInfo != null && chatInfo.participants != null && chatInfo.participants.participants != null) {
+                for (int i = 0; i < chatInfo.participants.participants.size(); i++) {
+                    TLRPC.ChatParticipant p = chatInfo.participants.participants.get(i);
+                    if (p != null && p.user_id == uid && p.date != 0) {
+                        args.putLong("group_join_date", p.date);
+                        break;
+                    }
+                }
+            }
+            if (!args.containsKey("group_join_date") && ChatObject.isChannel(currentChat)) {
+                TLRPC.InputChannel inputChannel = MessagesController.getInputChannel(currentChat);
+                TLRPC.InputPeer inputPeer = getMessagesController().getInputPeer(uid);
+                if (inputChannel != null && inputPeer != null) {
+                    TLRPC.TL_channels_getParticipant req = new TLRPC.TL_channels_getParticipant();
+                    req.channel = inputChannel;
+                    req.participant = inputPeer;
+                    final boolean[] presented = new boolean[1];
+                    Runnable presentRunnable = () -> {
+                        if (!presented[0]) {
+                            presented[0] = true;
+                            if (expandPhoto) {
+                                AndroidUtilities.setAdjustResizeToNothing(getParentActivity(), classGuid);
+                            }
+                            ProfileActivity fragment = new ProfileActivity(args);
+                            fragment.setPlayProfileAnimation(currentUser != null && currentUser.id == uid ? 1 : 0);
+                            presentFragment(fragment);
+                        }
+                    };
+                    AndroidUtilities.runOnUIThread(presentRunnable, 150);
+                    getConnectionsManager().sendRequest(req, (response, error) -> {
+                        AndroidUtilities.runOnUIThread(() -> {
+                            if (response instanceof TLRPC.TL_channels_channelParticipant) {
+                                TLRPC.ChannelParticipant cp = ((TLRPC.TL_channels_channelParticipant) response).participant;
+                                if (cp != null && cp.date != 0) {
+                                    args.putLong("group_join_date", cp.date);
+                                }
+                            }
+                            presentRunnable.run();
+                        });
+                    });
+                    return;
+                }
+            }
+        }
+        if (expandPhoto) {
+            AndroidUtilities.setAdjustResizeToNothing(getParentActivity(), classGuid);
+        }
+        ProfileActivity fragment = new ProfileActivity(args);
+        fragment.setPlayProfileAnimation(currentUser != null && currentUser.id == uid ? 1 : 0);
+        presentFragment(fragment);
     }
 
     private boolean openLinkInternally(String urlFinal, ChatMessageCell cell, CharacterStyle span, int fromMessageId) {
@@ -49836,17 +49910,22 @@ public class ChatActivity extends BaseFragment implements
                     })
                     .setOnProfileSelectedListener((view1, userId, messagePeerReaction) -> {
                         Bundle args = new Bundle();
-                        if (userId > 0) {
-                            args.putLong("user_id", userId);
-                        } else {
-                            args.putLong("chat_id", -userId);
-                        }
                         if (!(messagePeerReaction == null || messagePeerReaction.reaction == null)) {
                             args.putInt("report_reaction_message_id", messageObject.getId());
                             args.putLong("report_reaction_from_dialog_id", dialog_id);
                         }
-                        ProfileActivity fragment = new ProfileActivity(args);
-                        presentFragment(fragment);
+                        if (userId > 0) {
+                            args.putLong("user_id", userId);
+                            if (currentChat != null) {
+                                args.putLong("from_group_id", currentChat.id);
+                            }
+                            TLRPC.User user = getMessagesController().getUser(userId);
+                            presentUserProfileFragment(args, user, false);
+                        } else {
+                            args.putLong("chat_id", -userId);
+                            ProfileActivity fragment = new ProfileActivity(args);
+                            presentFragment(fragment);
+                        }
                         closeMenu();
                     }).setOnProfileLongSelectedListener((view, userId, messagePeerReaction) -> {
                         if (messagePeerReaction == null || messagePeerReaction.reaction == null || userId == getUserConfig().getClientUserId() || !canDeleteReactions) {

@@ -560,6 +560,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
     private long banFromGroup;
     private long fromGroupId;
+    private long passedGroupJoinDate;
     private float backwardTransitionFromExtraHeight;
     private boolean openAnimationInProgress;
     private boolean transitionAnimationInProress;
@@ -2208,6 +2209,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         if (fromGroupId == 0 && banFromGroup != 0) {
             fromGroupId = banFromGroup;
         }
+        passedGroupJoinDate = arguments.getLong("group_join_date", 0);
         reportReactionMessageId = arguments.getInt("report_reaction_message_id", 0);
         reportReactionFromDialogId = arguments.getLong("report_reaction_from_dialog_id", 0);
         showAddToContacts = arguments.getBoolean("show_add_to_contacts", true);
@@ -5383,26 +5385,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             searchAdapter.loadFaqWebPage();
         }
 
-        if (fromGroupId != 0 && currentChannelParticipant == null && userId != 0) {
-            TLRPC.Chat chat = getMessagesController().getChat(fromGroupId);
-            if (chat != null && ChatObject.isChannel(chat)) {
-                TLRPC.TL_channels_getParticipant req = new TLRPC.TL_channels_getParticipant();
-                req.channel = MessagesController.getInputChannel(chat);
-                req.participant = getMessagesController().getInputPeer(userId);
-                getConnectionsManager().sendRequest(req, (response, error) -> {
-                    if (response instanceof TLRPC.TL_channels_channelParticipant) {
-                        AndroidUtilities.runOnUIThread(() -> {
-                            currentChannelParticipant = ((TLRPC.TL_channels_channelParticipant) response).participant;
-                            updateRowsIds();
-                            if (listAdapter != null) {
-                                listAdapter.notifyDataSetChanged();
-                            }
-                        });
-                    }
-                });
-            }
-        }
-
         if (banFromGroup != 0) {
             TLRPC.Chat chat = getMessagesController().getChat(banFromGroup);
             if (currentChannelParticipant == null) {
@@ -5413,10 +5395,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     if (response != null) {
                         AndroidUtilities.runOnUIThread(() -> {
                             currentChannelParticipant = ((TLRPC.TL_channels_channelParticipant) response).participant;
-                            updateRowsIds();
-                            if (listAdapter != null) {
-                                listAdapter.notifyDataSetChanged();
-                            }
                         });
                     }
                 });
@@ -11303,11 +11281,11 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 if (NaConfig.INSTANCE.getIdDcType().Int() != 0) {
                     idDcRow = rowCount++;
                 }
-                if (fromGroupId != 0 && getGroupJoinDate() > 0) {
-                    groupJoinedDateRow = rowCount++;
-                }
                 if (user != null && !isBot && ProfileDateHelper.getRegistrationDate(userId) != null) {
                     registrationDateRow = rowCount++;
+                }
+                if (fromGroupId != 0 && getGroupJoinDate() > 0) {
+                    groupJoinedDateRow = rowCount++;
                 }
                 if (userInfo != null) {
                     if (userInfo.birthday != null) {
@@ -14390,22 +14368,26 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                         } else if (chatId != 0 && currentChat != null && currentChat.date != 0) {
                             containsCalendar = true;
                         }
+                    } else if (position == registrationDateRow) {
+                        String regDate = ProfileDateHelper.getRegistrationDate(userId);
+                        boolean isUserSelf = userId == UserConfig.getInstance(currentAccount).getClientUserId();
+                        detailCell.setTextAndValue(regDate != null ? regDate : "", LocaleController.getString(R.string.Registered), groupJoinedDateRow != -1 || (!isUserSelf && (infoEndRowEmpty == -1 && (isTopic || bizHoursRow != -1 || bizLocationRow != -1) && birthdayRow < 0)));
                     } else if (position == groupJoinedDateRow) {
                         long joinDate = getGroupJoinDate();
                         String joinDateStr;
-                        try {
-                            joinDateStr = new java.text.SimpleDateFormat("d MMM yyyy", LocaleController.getInstance().getCurrentLocale()).format(new java.util.Date(joinDate * 1000L));
-                        } catch (Exception e) {
-                            joinDateStr = LocaleController.formatDateChat(joinDate);
+                        if (joinDate > 0) {
+                            try {
+                                joinDateStr = new java.text.SimpleDateFormat("d MMM yyyy", LocaleController.getInstance().getCurrentLocale()).format(new java.util.Date(joinDate * 1000L));
+                            } catch (Exception e) {
+                                joinDateStr = LocaleController.formatDateChat(joinDate);
+                            }
+                        } else {
+                            joinDateStr = LocaleController.getString(R.string.Loading);
                         }
                         TLRPC.Chat chat = getMessagesController().getChat(fromGroupId);
                         String chatTitle = chat != null && chat.title != null ? chat.title : "";
                         String label = !TextUtils.isEmpty(chatTitle) ? LocaleController.formatString(R.string.JoinedGroupNamed, chatTitle) : LocaleController.getString(R.string.JoinedGroup);
-                        detailCell.setTextAndValue(joinDateStr, label, registrationDateRow != -1 || (infoEndRowEmpty == -1 && (isTopic || bizHoursRow != -1 || bizLocationRow != -1) && birthdayRow < 0));
-                    } else if (position == registrationDateRow) {
-                        String regDate = ProfileDateHelper.getRegistrationDate(userId);
-                        boolean isUserSelf = userId == UserConfig.getInstance(currentAccount).getClientUserId();
-                        detailCell.setTextAndValue(regDate != null ? regDate : "", LocaleController.getString(R.string.Registered), !isUserSelf && (infoEndRowEmpty == -1 && (isTopic || bizHoursRow != -1 || bizLocationRow != -1) && birthdayRow < 0));
+                        detailCell.setTextAndValue(joinDateStr, label, (infoEndRowEmpty == -1 && (isTopic || bizHoursRow != -1 || bizLocationRow != -1) && birthdayRow < 0));
                     } else if (position == restrictionReasonRow) {
                         ArrayList<TLRPC.RestrictionReason> reasons = new ArrayList<>();
                         if (userId != 0) {
@@ -16661,6 +16643,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             put(++pointer, numberRow, sparseIntArray);
             put(++pointer, setUsernameRow, sparseIntArray);
             put(++pointer, idDcRow, sparseIntArray);
+            put(++pointer, registrationDateRow, sparseIntArray);
             put(++pointer, bioRow, sparseIntArray);
             put(++pointer, phoneSuggestionRow, sparseIntArray);
             put(++pointer, phoneSuggestionSectionRow, sparseIntArray);
@@ -16709,6 +16692,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             put(++pointer, userInfoRow, sparseIntArray);
             put(++pointer, channelInfoRow, sparseIntArray);
             put(++pointer, usernameRow, sparseIntArray);
+            put(++pointer, idDcRow, sparseIntArray);
+            put(++pointer, registrationDateRow, sparseIntArray);
+            put(++pointer, groupJoinedDateRow, sparseIntArray);
             put(++pointer, restrictionReasonRow, sparseIntArray);
             put(++pointer, notificationsDividerRow, sparseIntArray);
             put(++pointer, reportDividerRow, sparseIntArray);
@@ -18015,6 +18001,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     }
 
     private long getGroupJoinDate() {
+        if (passedGroupJoinDate > 0) {
+            return passedGroupJoinDate;
+        }
         if (currentChannelParticipant != null && currentChannelParticipant.date != 0) {
             return currentChannelParticipant.date;
         }

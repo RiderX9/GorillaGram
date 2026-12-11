@@ -10,6 +10,7 @@ import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.Rect;
 import android.graphics.RectF;
+import android.graphics.drawable.Drawable;
 import android.util.SparseIntArray;
 import android.view.GestureDetector;
 import android.view.Gravity;
@@ -28,6 +29,7 @@ import org.telegram.messenger.UserConfig;
 import org.telegram.ui.ActionBar.ActionBarMenuSlider;
 import org.telegram.ui.ActionBar.ActionBarPopupWindow;
 import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.Components.blur3.drawable.BlurredBackgroundDrawable;
 
 import java.util.ArrayList;
 
@@ -129,11 +131,24 @@ public class PopupSwipeBackLayout extends FrameLayout {
         onSwipeBackProgressListeners.add(onSwipeBackProgressListener);
     }
 
+    private boolean isParentBlurred() {
+        if (getParent() instanceof ActionBarPopupWindow.ActionBarPopupWindowLayout) {
+            Drawable bg = ((ActionBarPopupWindow.ActionBarPopupWindowLayout) getParent()).getBackgroundDrawable();
+            return bg instanceof BlurredBackgroundDrawable;
+        }
+        return getParent() instanceof View && ((View) getParent()).getBackground() instanceof BlurredBackgroundDrawable;
+    }
+
+    private boolean isBlurredChildOrParent(View child) {
+        return (child != null && child.getBackground() instanceof BlurredBackgroundDrawable) || isParentBlurred();
+    }
+
     @Override
     protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
         int i = indexOfChild(child);
         int s = canvas.save();
-        if (i != 0) {
+        boolean hasBlur = isBlurredChildOrParent(child);
+        if (i != 0 && !hasBlur) {
             if (foregroundColor == 0) {
                 foregroundPaint.setColor(Theme.getColor(Theme.key_actionBarDefaultSubmenuBackground, resourcesProvider));
             } else {
@@ -141,8 +156,11 @@ public class PopupSwipeBackLayout extends FrameLayout {
             }
             canvas.drawRect(child.getX(), 0, child.getX() + child.getMeasuredWidth(), getMeasuredHeight(), foregroundPaint);
         }
+        if (hasBlur) {
+            canvas.clipRect(0, 0, getWidth(), getHeight());
+        }
         boolean b = super.drawChild(canvas, child, drawingTime);
-        if (i == 0) {
+        if (i == 0 && !hasBlur) {
             overlayPaint.setAlpha((int) (transitionProgress * 0x40));
             canvas.drawRect(0, 0, getWidth(), getHeight(), overlayPaint);
         }
@@ -180,6 +198,12 @@ public class PopupSwipeBackLayout extends FrameLayout {
         backgroundView.setScaleY(bSc);
         if (foregroundView != null) {
             foregroundView.setTranslationX((1f - transitionProgress) * getWidth());
+        }
+        if (isBlurredChildOrParent(foregroundView)) {
+            backgroundView.setAlpha(1f - transitionProgress);
+            if (foregroundView != null) {
+                foregroundView.setAlpha(transitionProgress);
+            }
         }
         invalidateVisibility();
 

@@ -379,6 +379,11 @@ public class ActionBarPopupWindow extends PopupWindow {
             }
         }
 
+        @Override
+        public Drawable getBackground() {
+            return backgroundDrawable != null ? backgroundDrawable : super.getBackground();
+        }
+
         private void startChildAnimation(View child) {
             if (animationEnabled) {
                 AnimatorSet animatorSet = new AnimatorSet();
@@ -504,10 +509,12 @@ public class ActionBarPopupWindow extends PopupWindow {
                 int start = gapStartY - (scrollView == null ? 0 : scrollView.getScrollY());
                 int end = gapEndY - (scrollView == null ? 0 : scrollView.getScrollY());
                 boolean hasGap = false;
-                for (int i = 0; i < linearLayout.getChildCount(); i++) {
-                    if (linearLayout.getChildAt(i) instanceof GapView && linearLayout.getChildAt(i).getVisibility() == View.VISIBLE) {
-                        hasGap = true;
-                        break;
+                if (linearLayout.getAlpha() > 0 && linearLayout.getVisibility() == View.VISIBLE) {
+                    for (int i = 0; i < linearLayout.getChildCount(); i++) {
+                        if (linearLayout.getChildAt(i) instanceof GapView && linearLayout.getChildAt(i).getVisibility() == View.VISIBLE) {
+                            hasGap = true;
+                            break;
+                        }
                     }
                 }
                 for (int a = 0; a < 2; a++) {
@@ -586,11 +593,12 @@ public class ActionBarPopupWindow extends PopupWindow {
                         canvas.clipPath(path);
                         for (int i = 0; i < linearLayout.getChildCount(); i++) {
                             if (linearLayout.getChildAt(i) instanceof GapView && linearLayout.getChildAt(i).getVisibility() == View.VISIBLE) {
-                                canvas.save();
+                                float totalAlpha = 1f;
                                 float x = 0, y = 0;
                                 GapView child = (GapView) linearLayout.getChildAt(i);
                                 View view = child;
                                 while (view != this) {
+                                    totalAlpha *= view.getAlpha();
                                     x += view.getX();
                                     y += view.getY();
                                     view = (View) view.getParent();
@@ -598,8 +606,18 @@ public class ActionBarPopupWindow extends PopupWindow {
                                         break;
                                     }
                                 }
+                                if (totalAlpha <= 0f) {
+                                    continue;
+                                }
+                                canvas.save();
                                 canvas.translate(x, y * (scrollView == null ? 1f : scrollView.getScaleY()) - (scrollView == null ? 0 : scrollView.getScrollY()));
-                                child.draw(canvas);
+                                if (totalAlpha < 1f) {
+                                    canvas.saveLayerAlpha(0, 0, child.getWidth(), child.getHeight(), (int) (255 * totalAlpha), Canvas.ALL_SAVE_FLAG);
+                                    child.draw(canvas);
+                                    canvas.restore();
+                                } else {
+                                    child.draw(canvas);
+                                }
                                 canvas.restore();
                             }
                         }
