@@ -8,17 +8,18 @@ from __future__ import annotations
 
 import traceback
 
+from java import jarray  # re-exported for plugins that import it from here
 from java import jclass
 from android_utils import log
 
 
 def find_class(class_name):
-    """Return a Java ``Class`` for *class_name*, or ``None`` if not found.
+    """Return the Java class named *class_name*, or ``None`` if it is missing.
 
-    Chaquopy's ``jclass`` returns a Python *type* (JavaClass) which only exposes
-    the class's own members, not ``java.lang.Class`` instance methods such as
-    ``getDeclaredMethod``.  Call ``getClass()`` so callers receive the actual
-    ``java.lang.Class`` object.
+    The result is the class object itself, so it can be used as a
+    ``dynamic_proxy`` base and reached for static members. ``java.lang.Class``
+    methods (``getDeclaredField`` and friends) are available through
+    ``getClass()``.
     """
     if not class_name:
         return None
@@ -29,13 +30,29 @@ def find_class(class_name):
         elapsed = (time.perf_counter() - start) * 1000.0
         if elapsed > 50.0:
             log("find_class(%s) took %.1fms" % (class_name, elapsed))
-        return cls.getClass()
+        return cls
+    except Exception:
+        return None
+
+
+def _as_class_object(clazz):
+    """Return a ``java.lang.Class`` for a class object or a Class instance."""
+    if clazz is None:
+        return None
+    try:
+        if hasattr(clazz, "getDeclaredField"):
+            return clazz
+    except Exception:
+        pass
+    try:
+        return clazz.getClass()
     except Exception:
         return None
 
 
 def _find_field(clazz, field_name):
     """Walk the class hierarchy looking for a declared field."""
+    clazz = _as_class_object(clazz)
     if clazz is None or not field_name:
         return None
     current = clazz
@@ -105,3 +122,27 @@ def set_static_private_field(clazz, field_name, new_value):
         return True
     except Exception:
         return False
+
+
+def _is_class_object(value):
+    """True when *value* is a ``java.lang.Class`` rather than an instance."""
+    if value is None:
+        return False
+    try:
+        return hasattr(value, "getDeclaredField") and hasattr(value, "isInterface")
+    except Exception:
+        return False
+
+
+def get_field(target, field_name):
+    """Read ``field_name`` from a class object (static) or an instance."""
+    if _is_class_object(target):
+        return get_static_private_field(target, field_name)
+    return get_private_field(target, field_name)
+
+
+def set_field(target, field_name, new_value):
+    """Write ``field_name`` on a class object (static) or an instance."""
+    if _is_class_object(target):
+        return set_static_private_field(target, field_name, new_value)
+    return set_private_field(target, field_name, new_value)

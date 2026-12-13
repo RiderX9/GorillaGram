@@ -327,8 +327,70 @@ public class PluginsController implements PluginsHooks {
         return hasAvailablePluginsEngine();
     }
 
+    private static volatile boolean nativeStartupChecked;
+    private static volatile boolean nativeStartupPrepared;
+    private static volatile boolean pendingShowSafeModeSheet;
+
+    public static boolean canInitializeNativeRuntime() {
+        return nativeStartupChecked && isPluginEngineSupported() && ExteraConfig.pluginsEngine && !ExteraConfig.pluginsSafeMode;
+    }
+
+    /**
+     * Checks plugin crash state and initializes the native hook runtime before background storage
+     * threads start loading classes, avoiding ART class-linker races during startup.
+     */
+    public static synchronized void prepareNativeRuntimeEarly() {
+        if (nativeStartupPrepared) {
+            return;
+        }
+        if (!isPluginEngineSupported() || !ExteraConfig.pluginsEngine) {
+            return;
+        }
+        nativeStartupPrepared = true;
+        nativeStartupChecked = false;
+        try {
+            SharedPreferences prefs = getPluginSettingsPreferences();
+            NativeCrashHandler.checkAndHandleNativeCrash();
+            boolean hadCrash = prefs != null && prefs.getBoolean(PREF_PENDING_CRASH, false);
+            String crashedPluginId = prefs != null ? prefs.getString(PREF_CRASHED_PLUGIN_ID, null) : null;
+            String safeModeReason = prefs != null ? prefs.getString(PREF_SAFE_MODE_REASON, null) : null;
+            boolean manualSafeMode = SafeModeReason.MANUAL.equals(safeModeReason);
+            if (TextUtils.isEmpty(safeModeReason) && ExteraConfig.pluginsSafeMode) {
+                safeModeReason = SafeModeReason.MANUAL;
+                manualSafeMode = true;
+                if (prefs != null) {
+                    prefs.edit().putString(PREF_SAFE_MODE_REASON, safeModeReason).apply();
+                }
+            }
+            if (prefs != null) {
+                prefs.edit().remove(PREF_PENDING_CRASH).apply();
+            }
+            if (hadCrash) {
+                if (!TextUtils.isEmpty(crashedPluginId) && SafeModeReason.PLUGIN_CRASH.equals(safeModeReason) && prefs != null) {
+                    prefs.edit().putBoolean(PREF_PLUGIN_ENABLED_KEY_PREFIX + crashedPluginId, false).apply();
+                }
+                setSafeModeFlag(true);
+                if (!manualSafeMode) {
+                    pendingShowSafeModeSheet = true;
+                }
+            }
+            nativeStartupChecked = prefs != null;
+        } catch (Exception e) {
+            FileLog.e("Failed to check plugin crash state; skipping native hook initialization.", e);
+        }
+
+        if (canInitializeNativeRuntime()) {
+            try {
+                XposedBridge.ensureInitialized();
+                applyArtOpts();
+            } catch (Throwable t) {
+                FileLog.e("Failed to initialize native hook runtime.", t);
+            }
+        }
+    }
+
     public static void applyArtOpts() {
-        if (ExteraConfig.pluginsDisableArtOpts && isPluginEngineSupported()) {
+        if (ExteraConfig.pluginsDisableArtOpts && canInitializeNativeRuntime() && XposedBridge.isNativeAvailable()) {
             try {
                 XposedBridge.disableProfileSaver();
             } catch (Throwable t) {
@@ -338,7 +400,7 @@ public class PluginsController implements PluginsHooks {
     }
 
     public static boolean isPluginNativeRuntimeAvailable() {
-        return de.robv.android.xposed.XposedBridge.isNativeAvailable();
+        return XposedBridge.isNativeAvailable();
     }
 
     public static boolean isPluginRuntimeOperational() {
@@ -612,46 +674,31 @@ public class PluginsController implements PluginsHooks {
             return;
         }
 
-        NativeCrashHandler.checkAndHandleNativeCrash();
-        applyArtOpts();
+        if (preferences == null) {
+            preferences = getPluginSettingsPreferences();
+        }
+        prepareNativeRuntimeEarly();
+        if (pendingShowSafeModeSheet) {
+            pendingShowSafeModeSheet = false;
+            AndroidUtilities.runOnUIThread(() -> {
+                BaseFragment lastFragment = LaunchActivity.getLastFragment();
+                if (lastFragment != null) {
+                    new SafeModeBottomSheet(lastFragment).show();
+                }
+            }, 800);
+        }
+
+        if (canInitializeNativeRuntime() && !XposedBridge.isNativeAvailable()) {
+            try {
+                XposedBridge.ensureInitialized();
+                applyArtOpts();
+            } catch (Throwable t) {
+                FileLog.e("Failed to initialize native hook runtime.", t);
+            }
+        }
         watchdog.start();
         if (Utilities.pluginsQueue == null || !Utilities.pluginsQueue.isAlive()) {
             Utilities.pluginsQueue = new DispatchQueue("pluginsQueue");
-        }
-        if (preferences == null && ApplicationLoader.applicationContext != null) {
-            preferences = ApplicationLoader.applicationContext.getSharedPreferences("plugin_settings", 0);
-        }
-
-        try {
-            boolean hadCrash = preferences != null && preferences.getBoolean(PREF_PENDING_CRASH, false);
-            String crashedPluginId = preferences != null ? preferences.getString(PREF_CRASHED_PLUGIN_ID, null) : null;
-            String safeModeReason = preferences != null ? preferences.getString(PREF_SAFE_MODE_REASON, null) : null;
-            boolean manualSafeMode = SafeModeReason.MANUAL.equals(safeModeReason);
-            if (TextUtils.isEmpty(safeModeReason) && ExteraConfig.pluginsSafeMode) {
-                safeModeReason = SafeModeReason.MANUAL;
-                manualSafeMode = true;
-                if (preferences != null) {
-                    preferences.edit().putString(PREF_SAFE_MODE_REASON, safeModeReason).apply();
-                }
-            }
-            if (preferences != null) {
-                preferences.edit().remove(PREF_PENDING_CRASH).apply();
-            }
-            if (hadCrash) {
-                if (!TextUtils.isEmpty(crashedPluginId) && SafeModeReason.PLUGIN_CRASH.equals(safeModeReason) && preferences != null) {
-                    preferences.edit().putBoolean(PREF_PLUGIN_ENABLED_KEY_PREFIX + crashedPluginId, false).apply();
-                }
-                setSafeModeFlag(true);
-                if (!manualSafeMode) {
-                    AndroidUtilities.runOnUIThread(() -> {
-                        BaseFragment lastFragment = LaunchActivity.getLastFragment();
-                        if (lastFragment != null) {
-                            new SafeModeBottomSheet(lastFragment).show();
-                        }
-                    }, 800);
-                }
-            }
-        } catch (Exception ignored) {
         }
 
         pluginsDir = new File(ApplicationLoader.getFilesDirFixed(), PluginsConstants.PLUGINS);
@@ -1238,15 +1285,17 @@ public class PluginsController implements PluginsHooks {
     }
 
     public void executeOnAppEvent(String eventName) {
-        if (!isPluginEngineAvailable()) {
-            return;
-        }
-        FileLog.d("Execute scripts on app event " + eventName);
-        for (PluginsEngine engine : engines.values()) {
-            if (engine != null) {
-                engine.executeOnAppEvent(eventName);
+        runOnPluginsQueue(() -> {
+            if (!isPluginEngineAvailable()) {
+                return;
             }
-        }
+            FileLog.d("Execute scripts on app event " + eventName);
+            for (PluginsEngine engine : engines.values()) {
+                if (engine != null) {
+                    engine.executeOnAppEvent(eventName);
+                }
+            }
+        });
     }
 
     List<String> getInterestedPluginIds(String hookName) {

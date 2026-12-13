@@ -16,6 +16,7 @@ import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -29,11 +30,16 @@ import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.R;
 import org.telegram.messenger.SvgHelper;
+import org.telegram.messenger.browser.Browser;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.BottomSheet;
 import org.telegram.ui.ActionBar.Theme;
 
+import java.io.File;
+import java.util.concurrent.atomic.AtomicBoolean;
+
 import tw.nekomimi.nekogram.TextViewEffects;
+import tw.nekomimi.nekogram.helpers.remote.UpdateHelper;
 
 public class UpdateAppAlertDialog extends BottomSheet {
 
@@ -61,6 +67,8 @@ public class UpdateAppAlertDialog extends BottomSheet {
     private int[] location = new int[2];
 
     private boolean animationInProgress;
+    private boolean isDownloading;
+    private AtomicBoolean activeDownloadCancel;
 
     public class BottomSheetCell extends FrameLayout {
 
@@ -246,6 +254,11 @@ public class UpdateAppAlertDialog extends BottomSheet {
                 imageView.setImage(ImageLocation.getForDocument(appUpdate.sticker), "250_250", imageLocation, null, 0, "update");
             }
             linearLayout.addView(imageView, LayoutHelper.createLinear(160, 160, Gravity.CENTER_HORIZONTAL | Gravity.TOP, 17, 8, 17, 0));
+        } else {
+            ImageView iconView = new ImageView(context);
+            iconView.setImageResource(R.mipmap.ic_launcher_gorilla_round);
+            iconView.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            linearLayout.addView(iconView, LayoutHelper.createLinear(96, 96, Gravity.CENTER_HORIZONTAL | Gravity.TOP, 17, 24, 17, 4));
         }
 
         TextView textView = new TextView(context);
@@ -254,7 +267,7 @@ public class UpdateAppAlertDialog extends BottomSheet {
         textView.setTextColor(Theme.getColor(Theme.key_dialogTextBlack));
         textView.setSingleLine(true);
         textView.setEllipsize(TextUtils.TruncateAt.END);
-        textView.setText(LocaleController.getString(R.string.UpdateTelegram).replace("Telegram", LocaleController.getString(R.string.NagramX)));
+        textView.setText(LocaleController.getString(R.string.UpdateTelegram).replace("Telegram", LocaleController.getString(R.string.AppName)));
         linearLayout.addView(textView, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP | Gravity.CENTER_HORIZONTAL, 23, 16, 23, 0));
 
         TextView messageTextView = new TextView(getContext());
@@ -262,7 +275,12 @@ public class UpdateAppAlertDialog extends BottomSheet {
         messageTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
         messageTextView.setMovementMethod(new AndroidUtilities.LinkMovementMethodMy());
         messageTextView.setLinkTextColor(Theme.getColor(Theme.key_dialogTextLink));
-        messageTextView.setText(LocaleController.formatString("AppUpdateVersionAndSize", R.string.AppUpdateVersionAndSize, appUpdate.version, AndroidUtilities.formatFileSize(appUpdate.document.size)));
+        long updateSize = appUpdate.document != null ? appUpdate.document.size : UpdateHelper.getInstance().getUpdateSize(appUpdate.url);
+        if (updateSize > 0) {
+            messageTextView.setText(LocaleController.formatString("AppUpdateVersionAndSize", R.string.AppUpdateVersionAndSize, appUpdate.version, AndroidUtilities.formatFileSize(updateSize)));
+        } else {
+            messageTextView.setText("v" + appUpdate.version);
+        }
         messageTextView.setGravity(Gravity.CENTER_HORIZONTAL | Gravity.TOP);
         linearLayout.addView(messageTextView, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP | Gravity.CENTER_HORIZONTAL, 23, 0, 23, 5));
 
@@ -275,8 +293,10 @@ public class UpdateAppAlertDialog extends BottomSheet {
             changelogTextView.setText(AndroidUtilities.replaceTags(LocaleController.getString(R.string.AppUpdateChangelogEmpty)));
         } else {
             SpannableStringBuilder builder = new SpannableStringBuilder(appUpdate.text);
-            MessageObject.addEntitiesToText(builder, update.entities, false, false, false, false);
-            MessageObject.replaceAnimatedEmoji(builder, update.entities, changelogTextView.getPaint().getFontMetricsInt());
+            if (update.entities != null && !update.entities.isEmpty()) {
+                MessageObject.addEntitiesToText(builder, update.entities, false, false, false, false);
+                MessageObject.replaceAnimatedEmoji(builder, update.entities, changelogTextView.getPaint().getFontMetricsInt());
+            }
             changelogTextView.setText(builder);
         }
         changelogTextView.setGravity(Gravity.LEFT | Gravity.TOP);
@@ -293,8 +313,57 @@ public class UpdateAppAlertDialog extends BottomSheet {
         BottomSheetCell doneButton = new BottomSheetCell(context, false);
         doneButton.setText(LocaleController.formatString("AppUpdateDownloadNow", R.string.AppUpdateDownloadNow), false);
         doneButton.background.setOnClickListener(v -> {
-            FileLoader.getInstance(accountNum).loadFile(appUpdate.document, "update", FileLoader.PRIORITY_NORMAL, 1);
-            dismiss();
+            if (isDownloading) {
+                return;
+            }
+            if (appUpdate.document != null) {
+                FileLoader.getInstance(accountNum).loadFile(appUpdate.document, "update", FileLoader.PRIORITY_NORMAL, 1);
+                dismiss();
+                return;
+            }
+            if (!TextUtils.isEmpty(appUpdate.url)) {
+                if (UpdateHelper.getInstance().isDirectApkUrl(appUpdate.url)) {
+                    isDownloading = true;
+                    doneButton.setText(LocaleController.formatString(R.string.AppUpdateDownloading, 0), false);
+                    String fileName = UpdateHelper.getInstance().getUpdateFileName(appUpdate.url, appUpdate.version);
+                    activeDownloadCancel = UpdateHelper.getInstance().downloadAndInstallApk(context, appUpdate.url, fileName, new UpdateHelper.DownloadCallback() {
+                        @Override
+                        public void onProgress(int percent) {
+                            if (!isDismissed()) {
+                                doneButton.setText(LocaleController.formatString(R.string.AppUpdateDownloading, percent), false);
+                            }
+                        }
+
+                        @Override
+                        public void onCompleted(File apkFile) {
+                            isDownloading = false;
+                            activeDownloadCancel = null;
+                            if (!isDismissed()) {
+                                dismiss();
+                            }
+                            if (!UpdateHelper.openApkFileInstall(context, apkFile)) {
+                                Browser.openUrl(context, UpdateHelper.getInstance().getFallbackReleaseUrl(appUpdate.url));
+                            }
+                        }
+
+                        @Override
+                        public void onError(String message) {
+                            isDownloading = false;
+                            activeDownloadCancel = null;
+                            if (!isDismissed()) {
+                                dismiss();
+                            }
+                            Browser.openUrl(context, UpdateHelper.getInstance().getFallbackReleaseUrl(appUpdate.url));
+                        }
+                    });
+                } else {
+                    Browser.openUrl(context, appUpdate.url);
+                    dismiss();
+                }
+            } else {
+                Browser.openUrl(context, UpdateHelper.RELEASES_PAGE_URL);
+                dismiss();
+            }
         });
         container.addView(doneButton, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 50, Gravity.LEFT | Gravity.BOTTOM, 0, 0, 0, 50));
 
@@ -302,6 +371,16 @@ public class UpdateAppAlertDialog extends BottomSheet {
         scheduleButton.setText(LocaleController.getString(R.string.AppUpdateRemindMeLater), false);
         scheduleButton.background.setOnClickListener(v -> dismiss());
         container.addView(scheduleButton, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 50, Gravity.LEFT | Gravity.BOTTOM, 0, 0, 0, 0));
+    }
+
+    @Override
+    public void dismiss() {
+        if (activeDownloadCancel != null) {
+            activeDownloadCancel.set(true);
+            activeDownloadCancel = null;
+        }
+        isDownloading = false;
+        super.dismiss();
     }
 
     private void runShadowAnimation(final int num, final boolean show) {

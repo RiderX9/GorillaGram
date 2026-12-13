@@ -30,24 +30,28 @@ public class RecyclerListViewWithOverlayDraw extends RecyclerListView {
     }
 
     @Override
-    public void capture(Canvas canvas, RectF position) {
-        for (int i = 0; i < getChildCount(); i++) {
-            View child = getChildAt(i);
-            if (child instanceof OverlayView) {
-                float left = child.getX();
-                float top = child.getY();
-                float right = left + child.getWidth();
-                float bottom = top + child.getHeight();
-                if (position.intersects(left, top, right, bottom)) {
-                    canvas.save();
-                    canvas.clipRect(left, top, right, bottom);
-                    canvas.translate(left, top);
-                    ((OverlayView) child).preDraw(this, canvas);
-                    canvas.restore();
-                }
+    protected void captureChildren(Canvas canvas, RectF position, long drawingTime) {
+        super.captureChildren(canvas, position, drawingTime);
+        for (int i = 0, N = getChildCount(); i < N; i++) {
+            final View child = getChildAt(i);
+            if (!(child instanceof OverlayView)) {
+                continue;
             }
+
+            final float left = child.getX();
+            final float top = child.getY();
+            final float right = left + child.getWidth();
+            final float bottom = top + child.getHeight();
+
+            if (!position.intersects(left, top, right, bottom)) {
+                continue;
+            }
+
+            canvas.save();
+            canvas.translate(left, top);
+            ((OverlayView) child).preDraw(this, canvas);
+            canvas.restore();
         }
-        super.capture(canvas, position);
     }
 
     @Override

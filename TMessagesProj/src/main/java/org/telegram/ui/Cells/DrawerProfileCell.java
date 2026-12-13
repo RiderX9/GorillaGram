@@ -49,7 +49,7 @@ import org.telegram.ui.Components.BulletinFactory;
 import org.telegram.ui.Components.CubicBezierInterpolator;
 import org.telegram.ui.Components.FireworksEffect;
 import org.telegram.ui.Components.LayoutHelper;
-import org.telegram.ui.Components.MotionBackgroundDrawable;
+import org.telegram.utils.wallpaper.drawable.MotionBackgroundDrawable;
 import org.telegram.ui.Components.RLottieDrawable;
 import org.telegram.ui.Components.RLottieImageView;
 import org.telegram.ui.Components.ScaleStateListAnimator;
@@ -168,7 +168,7 @@ public class DrawerProfileCell extends FrameLayout implements NotificationCenter
         addView(arrowView, LayoutHelper.createFrame(59, 59, Gravity.RIGHT | Gravity.BOTTOM));
         setArrowState(false);
 
-        sunDrawable = new RLottieDrawable(R.raw.sun, "" + R.raw.sun, AndroidUtilities.dp(24), AndroidUtilities.dp(24), true, null);
+        sunDrawable = new RLottieDrawable(R.raw.sun, AndroidUtilities.dp(24), AndroidUtilities.dp(24), true, null);
         sunDrawable.setPlayInDirectionOfCustomEndFrame(true);
         darkThemeBackgroundView = new FrameLayout(context);
         ScaleStateListAnimator.apply(darkThemeBackgroundView);

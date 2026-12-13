@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="AppIconTelegram">Telegram</string>
+    <string name="AppIconNagram">Nagram</string>
+    <!-- Pillstack (ported from exteragram/ayuGram) -->
     <string name="PillStackPills">Панель віджетів-капсул</string>
     <string name="PillStackPillsInfo">Інтерактивні плашки в полі пошуку</string>
     <string name="PillStackActivePills">Активні віджети</string>
@@ -30,10 +33,13 @@
     <string name="CryptoCurrencyIls">Ізраїльський шекель</string>
     <string name="CryptoCurrencyCzk">Чеська крона</string>
     <string name="CryptoCurrencyInr">Індійська рупія</string>
+
+    <!-- Missing strings used by pillstack -->
     <string name="CurrentLocation">Поточне розташування</string>
     <string name="SelectLocation">Виберіть розташування</string>
     <string name="NavigationDrawerProxyPingShort">Пінг %1$d мс</string>
     <string name="LastSeenPillAutoRefresh">Автооновлення</string>
+
     <string name="SquareFloatingButton">Квадратна плаваюча кнопка</string>
     <string name="SeparateHeaders">Розділяти заголовки секцій</string>
     <string name="RegexFiltersMaskMessages">Маскувати відфільтровані повідомлення замість приховування</string>
@@ -54,9 +60,7 @@
     <string name="RegexFiltersShadowBannedGroup">Група</string>
     <string name="UseSystemAiService">Системний ШІ-сервіс</string>
     <string name="UseSystemAiServiceDesc">Підтримується лише на HyperOS та ColorOS</string>
-    <string name="HideAiEditor">Приховати ШІ-редактор</string>
-    <string name="HideAiSummary">Приховати ШІ-підсумок</string>
-    <string name="AiHideHeader">Приховати функції ШІ</string>
+    <string name="AyuGramMenu" translatable="false">AyuGram</string>
     <string name="DeletedMarkText">Мітка видаленого</string>
     <string name="DeletedMarkNothing">Нічого</string>
     <string name="DeletedMarkTrashBin">Кошик</string>
@@ -64,7 +68,6 @@
     <string name="DeletedMarkEyeCrossed">Перекреслене око</string>
     <string name="NowPlaying">Зараз грає</string>
     <string name="NowPlayingService">Сервіс</string>
-    <string name="NowPlayingLastFmUsername">Ім’я користувача Last.fm</string>
     <string name="NowPlayingStatsFmUsername">Ім’я користувача Stats.fm</string>
     <string name="NowPlayingNothingPlaying">Зараз нічого не грає</string>
     <string name="NowPlayingNotWhitelistedInfo">Ваша картка відтворювача видна лише на цьому пристрої. Картки підтверджених користувачів видимі всім.</string>
@@ -78,6 +81,7 @@
     <string name="RegexFiltersImportFromClipboard">З буфера обміну</string>
     <string name="RegexFiltersImportFromURL">За посиланням</string>
     <string name="RegexFiltersImportUrlTitle">Імпорт за URL</string>
+    <string name="RegexFiltersImportUrlHint">https://…</string>
     <string name="RegexFiltersImportUrlAction">Завантажити</string>
     <string name="RegexFiltersImportUrlFetchFailed">Не вдалося завантажити фільтри за цим посиланням.</string>
     <string name="RegexFiltersImportPreviewTitle">Перевірте імпорт</string>
@@ -107,12 +111,14 @@
     <string name="FoldersAtBottom">Перемістити папки вниз</string>
     <string name="SendLockedCustomEmojiAsSticker">Надсилати Premium Emoji як наліпку</string>
     <string name="SendLockedCustomEmojiAsStickerInfo">Підтримуються лише власні емодзі у форматах WebP/WebM. Формат TGS не підтримується.</string>
+    <string name="StyleOneUI" translatable="false">OneUI</string>
     <string name="PeekOnlineMenuText">Перевірити онлайн</string>
     <string name="PeekOnlineSuccess">Онлайн-статус оновлено</string>
     <string name="PeekOnlineUnavailable">Не вдалося отримати точний статус.</string>
     <string name="PeekOnlineRestoreFailed">Не вдалося відновити налаштування приватності «Останній візит».</string>
     <string name="AppNavigation">Навігація додатком</string>
     <string name="ShowRecentChatsSidebar">Бічна панель нещодавніх чатів</string>
+    <string name="ForceForwardStatusSentCount">%1$d/%2$d</string>
     <string name="ForceForwardStatusChunkCount">фрагмент %1$d з %2$d</string>
     <string name="ForceForwardSomeSkipped">Не вдалося переслати %1$d повідомлень.</string>
     <string name="AyuMomentsPreviewMessage">Роби що можеш, решта — доля</string>
@@ -164,12 +170,17 @@
     <string name="VideoMessagesCameraAsk">Запитувати щоразу</string>
     <string name="MoveAttachCameraToBottom">Камера на нижній панелі</string>
     <string name="MoveAttachCameraToBottomNotice">Показувати камеру на нижній панелі вкладень замість сітки галереї.</string>
+
+    <!-- AI Chat -->
     <string name="AIChat">ШІ-чат</string>
     <string name="AIChatInfo">Налаштування сервісів, ролей та історії</string>
+<string name="AIChatInfo2">Створюйте текст із повідомлень або готуйте чернетки перед надсиланням.</string>
     <string name="AIChatServices">Сервіси</string>
     <string name="AIChatUseLlmProvider">Провайдер ШІ-перекладача</string>
     <string name="AIChatRoles">Ролі</string>
     <string name="AIChatMessageHistory">Історія повідомлень</string>
+    <string name="AIChatSavedConversations">Збережені діалоги</string>
+    <string name="AIChatSaveHistory">Зберігати історію</string>
     <string name="AIChatHistoryInfo">Якщо увімкнено, ШІ пам’ятатиме попередні повідомлення в діалозі.</string>
     <string name="AIChatOther">Інше</string>
     <string name="AIChatResponseStreaming">Потокова відповідь</string>
@@ -185,7 +196,9 @@
     <string name="AIChatServiceModel">Модель</string>
     <string name="AIChatServiceKey">API-ключ</string>
     <string name="AIChatProtocol">Протокол</string>
-    <string name="AIChatProvider">Провайдер</string>
+    <string name="AIChatProvider">Постачальник послуг</string>
+    <string name="AIChatProviderInfo">Виберіть відповідний сервіс для взаємодії з мовними моделями.</string>
+    <string name="AIChatServiceInfo">Інформація про сервіс</string>
     <string name="AIChatCustomProviderInfo">Введіть свою кінцеву точку, сумісну з OpenAI</string>
     <string name="AIChatFetchModels">Отримати список моделей</string>
     <string name="AIChatTestConnection">Перевірити підключення</string>
@@ -193,10 +206,12 @@
     <string name="AIChatReasoning">Режим міркування</string>
     <string name="AIChatReasoningInfo">Увімкнути розширене мислення для моделей міркування (o1, o3, Gemini Thinking тощо)</string>
     <string name="AIChatTemperature">Температура</string>
+<string name="AIChatTemperatureInfo">Вищі значення роблять відповіді різноманітнішими, нижчі — точнішими.</string>
     <string name="AIChatAddRole">Додати роль</string>
-    <string name="AIChatRolesInfo">Ролі визначають характер і поведінку ШІ.</string>
-    <string name="AIChatSuggestedRoles">Рекомендовані</string>
+    <string name="AIChatRolesInfo">Створюйте ролі під свої потреби!</string>
+    <string name="AIChatSuggestedRoles">Пропозиції</string>
     <string name="AIChatCustomRoles">Власні</string>
+    <string name="AIChatDeleteRoleInfo">Видалити «%1$s»? Її промпт буде видалено.</string>
     <string name="AIChatNewRole">Нова роль</string>
     <string name="AIChatEditRole">Змінити роль</string>
     <string name="AIChatRoleName">Ім’я</string>
@@ -204,6 +219,24 @@
     <string name="AIChatPromptHint">Промпт</string>
     <string name="AIChatProceed">Продовжити</string>
     <string name="AIChatGenerate">Згенерувати</string>
+    <string name="AIChatWebSearch">Пошук в інтернеті</string>
+    <string name="AIChatSearchProvider">Пошукова служба</string>
+    <string name="AIChatSearchProviderExa">Exa</string>
+    <string name="AIChatSearchProviderTavily">Tavily</string>
+    <string name="AIChatSearchProviderFirecrawl">Firecrawl</string>
+    <string name="AIChatSearchProviderKeenable">Keenable</string>
+    <string name="AIChatSearchProviderParallel">Parallel</string>
+    <string name="AIChatSearchApiKey">API-ключ %1$s</string>
+    <string name="AIChatSearchApiKeyConfigured">Налаштовано</string>
+    <string name="AIChatSearchApiKeyKeyless">Немає</string>
+    <string name="AIChatSearchApiKeyInfo">Ключ необов’язковий: без нього %1$s використовується в режимі без ключа. Ключ зберігається на цьому пристрої та надсилається лише до %1$s.</string>
+    <string name="AIChatSearchKeyInvalid">Збережений API-ключ пошуку недійсний. Оновіть його в налаштуваннях ШІ-чату.</string>
+    <string name="AIChatSearchKeyInvalidInput">Недопустимий формат API-ключа. Використовуйте від 1 до 256 друкованих ASCII-символів без пробілів.</string>
+    <string name="AIChatWebSearching">Пошук в інтернеті…</string>
+    <string name="AIChatWebSearchSources">Результати пошуку</string>
+    <string name="AIChatWebSearchUnavailable">Для пошуку в інтернеті потрібна модель із підтримкою виклику інструментів через HTTPS.</string>
+    <string name="AIChatWebSearchFailed">Не вдалося отримати відповідь із пошуком в інтернеті. Перевірте модель і спробуйте ще раз.</string>
+    <string name="AIChatSearchProviderFailed">Помилка пошуку. Перевірте API-ключ, квоту та з’єднання.</string>
     <string name="AIChatGenerateFromMessage">Згенерувати з повідомлення</string>
     <string name="AIChatAddServiceHint">Натисніть, щоб додати нову кінцеву точку ШІ-сервісу</string>
     <string name="AIChatSendPopupHint">Натисніть, щоб **додати API-ключ** і почати використовувати функції ШІ.</string>
@@ -211,6 +244,8 @@
     <string name="AIChatSelected">Вибрано</string>
     <string name="ClearConversationHistoryInfo">Очистити історію листування з ШІ?</string>
     <string name="AIChatHistoryCleared">Історію очищено</string>
+
+    <!-- AI Error messages -->
     <string name="AIError">Помилка сервера</string>
     <string name="AIErrorInfo">Сталася непередбачена помилка. Спробуйте ще раз.</string>
     <string name="AIError400">Некоректний запит</string>
@@ -225,11 +260,14 @@
     <string name="AIError408Info">Час очікування запиту вичерпано. Повторіть пізніше.</string>
     <string name="AIError429">Перевищено ліміт</string>
     <string name="AIError429Info">Забагато запитів. Зачекайте трохи.</string>
+    <string name="AIError502">Помилка шлюзу</string>
     <string name="AIError502Info">Сервер тимчасово недоступний.</string>
     <string name="AIError503">Сервіс недоступний</string>
     <string name="AIError503Info">Сервіс перевантажено. Повторіть пізніше.</string>
     <string name="TabStyleStroke">Контур індикатора вкладок</string>
+    <!-- AyuGram feature-gap completion -->
     <string name="SuggestGhostModeBeforeViewingStory">Попереджати перед переглядом історій</string>
+    <string name="SuggestGhostModeBeforeViewingStoryDescription">Показує запит перед відкриттям історії з пропозицією увімкнути режим привида.</string>
     <string name="SuggestGhostModeBeforeStoryTitle">Режим привида</string>
     <string name="SuggestGhostModeBeforeStoryMessage">Перегляд цієї історії розкриє ваш онлайн-статус. Увімкнути режим привида?</string>
     <string name="SuggestGhostModeBeforeStoryEnable">Увімкнути</string>
@@ -238,6 +276,7 @@
     <string name="SaveReadDateAbout">Фіксує дату та час, коли ваші повідомлення були прочитані співрозмовником.</string>
     <string name="AyuReadDate">Прочитано</string>
     <string name="AyuReadDateUnknown">Невідомо</string>
+    <!-- Built-in local folders -->
     <string name="BuiltInFolders">Вбудовані папки</string>
     <string name="BuiltInFoldersInfo">Вбудовані папки створюються локально на цьому пристрої та не синхронізуються з серверами Telegram. Їхню назву та значок змінити не можна.</string>
     <string name="LocalFolder">Локальна папка</string>
@@ -247,15 +286,16 @@
     <string name="BuiltInFolderBasicGroups">Звичайні групи</string>
     <string name="BuiltInFolderSupergroups">Супергрупи</string>
     <string name="BuiltInFolderAdmin">Адміністратор</string>
+    <!-- Sidebar menu manager -->
     <string name="MainMenuItems">Елементи бічного меню</string>
     <string name="MainMenuHiddenItems">Приховані елементи</string>
     <string name="MainMenuAddDivider">Додати розділювач</string>
     <string name="MainMenuDivider">Розділювач</string>
     <string name="MainMenuItemsInfo">Перетягуйте для зміни порядку. Натисніть на пункт, щоб приховати або повернути його. Натисніть на розділювач, щоб видалити його.</string>
+    <!-- Sticker shape -->
     <string name="StickerShape">Форма наліпки</string>
     <string name="StickerShapeRounded">Заокруглена</string>
     <string name="StickerShapeRoundedMsg">Повідомлення</string>
-    <string name="CancelForwarding">Скасувати пересилання</string>
     <!-- Disable trending -->
     <string name="DisableTrendingFeaturedStickers">Популярні стікери</string>
     <string name="DisableTrendingFeaturedGifs">Популярні GIF</string>
@@ -286,4 +326,54 @@
     <string name="FeedShownChannels">Показуються у стрічці</string>
     <string name="FeedUnreadCounter">Лічильник непрочитаних постів</string>
     <string name="HideFeedTab">Приховати вкладку стрічка</string>
+    <string name="WidePosts">Широкі пости</string>
+    <string name="WidePostsInFeed">Широкі пости у стрічці</string>
+    <string name="WidePostsInChannels">Широкі пости в каналах</string>
+    <string name="AIReplaceTelegram">Telegram AI</string>
+    <string name="AIFeaturesEditor">Редактор</string>
+    <string name="AIFeaturesSummaries">Підсумки</string>
+    <string name="AIReplaceTelegramEditorInfo">Переклад, переписування та вичитування чернеток через ваш AI-сервіс</string>
+    <string name="AIReplaceTelegramSummariesInfo">Стислий виклад довгих повідомлень і постів через ваш AI-сервіс</string>
+<string name="AIReplaceTelegramInfo">Вибрані функції використовують ваш AI-сервіс замість серверів Telegram, без обмежень Premium.</string>
+<string name="AIGeneration">Генерація ШІ</string>
+    <string name="AIChatHistoryEmpty">Збережених повідомлень ще немає</string>
+    <string name="AIChatProtocolOpenAi">Сумісно з OpenAI</string>
+    <string name="AIChatProtocolAnthropic">Anthropic Claude</string>
+    <string name="AIChatProtocolGemini">Google Gemini</string>
+    <string name="FeedUseOfficialNews">Використовувати офіційні News у вкладці стрічки</string>
+    <string name="FeedUseOfficialNewsInfo">Показувати Telegram News замість власної стрічки.</string>
+    <string name="FeedOfficialNewsAccountUnavailable">Цей обліковий запис ще не має доступу.</string>
+    <string name="FeedSwitchToOfficialNews">Перемкнути на офіційні News</string>
+    <string name="FeedSwitchToCustom">Перемкнути на власну стрічку</string>
+    <string name="AIChatPasteService">Вставити сервіс</string>
+    <string name="AIChatPasteKey">Вставити API-ключ</string>
+    <string name="AIChatTestAndSave">Перевірити та зберегти</string>
+    <string name="AIChatServiceAlreadyExists">Сервіс уже існує</string>
+    <string name="AIChatServiceAlreadyExistsInfo">Натомість вибрано наявний сервіс.</string>
+    <string name="AIChatServiceDuplicate">Сервіс із такими налаштуваннями вже існує.</string>
+    <string name="AIChatDeleteServiceInfo">Ви впевнені, що хочете видалити **%1$s**?</string>
+    <string name="SwipeActions">Дії при свайпі</string>
+    <string name="SwipeActionsInfo">Свайпніть повідомлення для першої дії або утримуйте та ведіть угору чи вниз, щоб вибрати іншу.</string>
+    <string name="SwipeActionsBehavior">Поведінка</string>
+    <string name="SwipeActionsLoop">Зациклити дії</string>
+    <string name="SwipeActionsReversed">Зворотний напрямок</string>
+    <string name="SwipeActionsBehaviorInfo">Зациклення переходить з останньої дії на першу. Зворотний напрямок змінює сторону вертикального вибору.</string>
+    <string name="SwipeActionsEnabled">Увімкнені</string>
+    <string name="SwipeActionsOrderInfo">Торкніться дії, щоб перемкнути її. Перетягуйте увімкнені дії, щоб змінити порядок.</string>
+    <string name="SwipeActionsDisabled">Вимкнені</string>
+    <string name="SwipeActionsReadMessage">Позначити прочитаним</string>
+    <string name="SwipeActionsPreviewAuthor">NagramXF</string>
+    <string name="SwipeActionsPreviewQuote">Забагато натискань, щоб просто скопіювати чи перекласти повідомлення…</string>
+    <string name="SwipeActionsPreviewMessage">Просто свайпни вліво й потягни вгору або вниз — усе за один рух!</string>
+    <string name="SwipeActionsReaction">Швидка реакція</string>
+    <string name="AdaptiveChatTitleWidth">Адаптивна ширина заголовка</string>
+    <string name="AdaptiveChatTitleWidthInfo">Автоматично підлаштовувати ширину скляної підкладки заголовка під довжину назви чату чи каналу.</string>
+    <string name="DisableNewsFeed">Вимкнути стрічку новин</string>
+    <string name="DisableNewsFeedDesc">Вимикає офіційну стрічку новин Telegram для всіх облікових записів: у каналах залишаються звичайні кнопки підписки й звуку, а вкладка стрічки показує власну стрічку.</string>
+    <string name="FeedOfficialNewsDisabled">Вимкнено параметром «Вимкнути стрічку новин».</string>
+    <string name="SendPremiumEmojis">Надсилання Premium-емодзі</string>
+    <string name="SendPremiumEmojisOff">Вимк.</string>
+    <string name="SendPremiumEmojisSticker">Надсилати як стікер</string>
+    <string name="SendPremiumEmojisLocal">Надсилати як локальні емодзі</string>
+    <string name="LocalPremiumEmojiHint">У вас немає підписки **Telegram Premium**, тому цей емодзі побачать лише користувачі **сумісних клієнтів**.</string>
 </resources>

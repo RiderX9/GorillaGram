@@ -9,10 +9,8 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
-import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
-import android.view.Window;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 
@@ -30,6 +28,7 @@ import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.EmojiThemes;
 import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.Cells.TextCell;
 import org.telegram.ui.Components.ChatThemeBottomSheet;
 import org.telegram.ui.Components.FlickerLoadingView;
@@ -41,7 +40,7 @@ import org.telegram.ui.Components.ThemeSmallPreviewView;
 import java.util.ArrayList;
 
 @SuppressLint("ViewConstructor")
-public class DefaultThemesPreviewCell extends LinearLayout {
+public class DefaultThemesPreviewCell extends LinearLayout implements Theme.Colorable {
 
     public final static int TYPE_CUSTOM_LIST = -1;
     public final static int TYPE_CUSTOM_GRID = -2; // not implemented
@@ -53,8 +52,6 @@ public class DefaultThemesPreviewCell extends LinearLayout {
     RLottieDrawable darkThemeDrawable;
     TextCell dayNightCell;
     TextCell browseThemesCell;
-    private ValueAnimator navBarAnimator;
-    private int navBarColor;
 
     private int selectedPosition = -1;
     BaseFragment parentFragment;
@@ -114,7 +111,7 @@ public class DefaultThemesPreviewCell extends LinearLayout {
                 }
             }
 
-            NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.needSetDayNightTheme, info, false, null, accentId);
+            Theme.switchThemeWithReveal(info, false, accentId, view);
 
             selectedPosition = position;
             for (int i = 0; i < adapter.items.size(); i++) {
@@ -156,14 +153,13 @@ public class DefaultThemesPreviewCell extends LinearLayout {
         recyclerView.setAnimateEmptyView(true, RecyclerListView.EMPTY_VIEW_ANIMATION_TYPE_ALPHA);
 
         if (currentType == ThemeActivity.THEME_TYPE_BASIC) {
-            darkThemeDrawable = new RLottieDrawable(R.raw.sun_outline, "" + R.raw.sun_outline, AndroidUtilities.dp(28), AndroidUtilities.dp(28), true, null);
+            darkThemeDrawable = new RLottieDrawable(R.raw.sun_outline, AndroidUtilities.dp(28), AndroidUtilities.dp(28), true, null);
             darkThemeDrawable.setPlayInDirectionOfCustomEndFrame(true);
             darkThemeDrawable.beginApplyLayerColors();
             darkThemeDrawable.commitApplyLayerColors();
 
             dayNightCell = new TextCell(context);
-            dayNightCell.setBackground(Theme.createSelectorDrawable(Theme.getColor(Theme.key_listSelector), Theme.RIPPLE_MASK_ALL));
-            dayNightCell.imageLeft = 21;
+            ThemeBind.selectorBackground(dayNightCell, Theme.createSelectorDrawable(Theme.getColor(Theme.key_listSelector), Theme.RIPPLE_MASK_ALL), null, ThemeBind.of(Theme.key_listSelector));
             addView(dayNightCell, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
 
             browseThemesCell = new TextCell(context);
@@ -178,8 +174,7 @@ public class DefaultThemesPreviewCell extends LinearLayout {
                     if (DialogsActivity.switchingTheme) {
                         return;
                     }
-                    int iconOldColor = Theme.getColor(Theme.key_windowBackgroundWhiteBlueText4);
-                    int navBarOldColor = Theme.getColor(Theme.key_windowBackgroundGray);
+                    final int iconOldColor = Theme.getColor(Theme.key_windowBackgroundWhiteBlueText4);
                     DialogsActivity.switchingTheme = true;
                     SharedPreferences preferences = ApplicationLoader.applicationContext.getSharedPreferences("themeconfig", Activity.MODE_PRIVATE);
                     String dayThemeName = preferences.getString("lastDayTheme", "Blue");
@@ -252,35 +247,7 @@ public class DefaultThemesPreviewCell extends LinearLayout {
                         valueAnimator.setDuration(350);
                         valueAnimator.start();
 
-                        int navBarNewColor = Theme.getColor(Theme.key_windowBackgroundGray);
-                        final Activity activity = context instanceof Activity ? ((Activity) context) : null;
-                        final Window window = activity != null ? activity.getWindow() : null;
-                        if (window != null) {
-                            if (navBarAnimator != null && navBarAnimator.isRunning()) {
-                                navBarAnimator.cancel();
-                            }
-                            final int navBarFromColor = navBarAnimator != null && navBarAnimator.isRunning() ? navBarColor : navBarOldColor;
-                            navBarAnimator = ValueAnimator.ofFloat(0, 1);
-                            final float startDelay = toDark ? 50 : 200, duration = 150, fullDuration = 350;
-                            navBarAnimator.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
-                                @Override
-                                public void onAnimationUpdate(ValueAnimator valueAnimator) {
-                                    float t = Math.max(0, Math.min(1, ((float) valueAnimator.getAnimatedValue() * fullDuration - startDelay) / duration));
-                                    navBarColor = ColorUtils.blendARGB(navBarFromColor, navBarNewColor, t);
-                                    AndroidUtilities.setNavigationBarColor(activity, navBarColor, false);
-                                    AndroidUtilities.setLightNavigationBar(activity, AndroidUtilities.computePerceivedBrightness(navBarColor) >= 0.721f);
-                                }
-                            });
-                            navBarAnimator.addListener(new AnimatorListenerAdapter() {
-                                @Override
-                                public void onAnimationEnd(Animator animation) {
-                                    AndroidUtilities.setNavigationBarColor(activity, navBarNewColor, false);
-                                    AndroidUtilities.setLightNavigationBar(activity, AndroidUtilities.computePerceivedBrightness(navBarNewColor) >= 0.721f);
-                                }
-                            });
-                            navBarAnimator.setDuration((long) fullDuration);
-                            navBarAnimator.start();
-                        }
+                        // the system navigation bar stays transparent (edge-to-edge): LaunchActivity updates its color and icons after the reveal
 
                         Theme.turnOffAutoNight(parentFragment);
                     };
@@ -297,8 +264,10 @@ public class DefaultThemesPreviewCell extends LinearLayout {
             if (!Theme.isCurrentThemeDay()) {
                 darkThemeDrawable.setCurrentFrame(darkThemeDrawable.getFramesCount() - 1);
                 dayNightCell.setTextAndIcon(LocaleController.getString(R.string.SettingsSwitchToDayMode), darkThemeDrawable, true);
+                dayNightCell.imageLeft += 2;
             } else {
                 dayNightCell.setTextAndIcon(LocaleController.getString(R.string.SettingsSwitchToNightMode), darkThemeDrawable, true);
+                dayNightCell.imageLeft += 2;
             }
         }
 
@@ -357,7 +326,13 @@ public class DefaultThemesPreviewCell extends LinearLayout {
         super.onMeasure(widthMeasureSpec, heightMeasureSpec);
     }
 
+    // the app theme the previews were last switched for (see updateColors)
+    private Theme.ThemeInfo previewsTheme;
+    private boolean previewsDay;
+
     public void updateDayNightMode() {
+        previewsTheme = Theme.getActiveTheme();
+        previewsDay = Theme.isCurrentThemeDay();
         if (currentType == ThemeActivity.THEME_TYPE_BASIC || currentType == TYPE_CUSTOM_LIST) {
             themeIndex = !Theme.isCurrentThemeDay() ? 2 : 0;
         } else {
@@ -434,9 +409,6 @@ public class DefaultThemesPreviewCell extends LinearLayout {
                 return;
             }
         }
-        if (!TextUtils.isEmpty(themeInfo.assetName)) {
-            Theme.PatternsLoader.createLoader(false);
-        }
         if (currentType != ThemeActivity.THEME_TYPE_OTHER) {
             SharedPreferences.Editor editor = ApplicationLoader.applicationContext.getSharedPreferences("themeconfig", Activity.MODE_PRIVATE).edit();
             editor.putString(currentType == ThemeActivity.THEME_TYPE_NIGHT || themeInfo.isDark() ? "lastDarkTheme" : "lastDayTheme", themeInfo.getKey());
@@ -451,11 +423,27 @@ public class DefaultThemesPreviewCell extends LinearLayout {
             if (themeInfo == Theme.getActiveTheme()) {
                 return;
             }
-            NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.needSetDayNightTheme, themeInfo, false, null, -1);
+            Theme.switchThemeWithReveal(themeInfo, false, -1, null);
         }
     }
 
+    private android.graphics.drawable.Drawable browseThemesBackground;
+    private int browseThemesSelectorColor;
+
+    /** also called on every theme update (Theme.Colorable) */
+    @Override
     public void updateColors() {
+        if (adapter != null && previewsTheme != null && (previewsTheme != Theme.getActiveTheme() || previewsDay != Theme.isCurrentThemeDay())) {
+            // switched by anything but this cell's own button (other switches, automatic night mode): previews follow
+            updateDayNightMode();
+            if (dayNightCell != null && darkThemeDrawable != null) {
+                if (!darkThemeDrawable.isRunning()) {
+                    darkThemeDrawable.setCurrentFrame(Theme.isCurrentThemeDay() ? 0 : darkThemeDrawable.getFramesCount() - 1);
+                }
+                dayNightCell.setTextAndIcon(LocaleController.getString(Theme.isCurrentThemeDay() ? R.string.SettingsSwitchToNightMode : R.string.SettingsSwitchToDayMode), darkThemeDrawable, true);
+                dayNightCell.imageLeft += 2;
+            }
+        }
         if (currentType == ThemeActivity.THEME_TYPE_BASIC || currentType == TYPE_CUSTOM_LIST) {
             if (darkThemeDrawable != null) {
                 darkThemeDrawable.setColorFilter(new PorterDuffColorFilter(Theme.getColor(Theme.key_windowBackgroundWhiteBlueText4), PorterDuff.Mode.SRC_IN));
@@ -465,7 +453,22 @@ public class DefaultThemesPreviewCell extends LinearLayout {
                 dayNightCell.setColors(-1, Theme.key_windowBackgroundWhiteBlueText4);
             }
             if (browseThemesCell != null) {
-                browseThemesCell.setBackground(Theme.createSelectorWithBackgroundDrawable(Theme.getColor(Theme.key_windowBackgroundWhite), Theme.getColor(Theme.key_listSelector)));
+                final int backgroundColor = Theme.getColor(Theme.key_windowBackgroundWhite);
+                final int selectorColor = Theme.getColor(Theme.key_listSelector);
+                final android.graphics.drawable.Drawable bg = browseThemesBackground;
+                if (bg instanceof android.graphics.drawable.RippleDrawable && browseThemesCell.getBackground() == bg
+                        && ((android.graphics.drawable.RippleDrawable) bg).getNumberOfLayers() > 0
+                        && ((android.graphics.drawable.RippleDrawable) bg).getDrawable(0) instanceof android.graphics.drawable.ColorDrawable) {
+                    // recolor in place (no new drawable per theme frame)
+                    ((android.graphics.drawable.ColorDrawable) ((android.graphics.drawable.RippleDrawable) bg).getDrawable(0)).setColor(backgroundColor);
+                    if (selectorColor != browseThemesSelectorColor) {
+                        browseThemesSelectorColor = selectorColor;
+                        ((android.graphics.drawable.RippleDrawable) bg).setColor(android.content.res.ColorStateList.valueOf(selectorColor));
+                    }
+                } else {
+                    browseThemesCell.setBackground(browseThemesBackground = Theme.createSelectorWithBackgroundDrawable(backgroundColor, selectorColor));
+                    browseThemesSelectorColor = selectorColor;
+                }
                 browseThemesCell.setColors(Theme.key_windowBackgroundWhiteBlueText4, Theme.key_windowBackgroundWhiteBlueText4);
             }
         }

@@ -30,6 +30,7 @@ import org.telegram.ui.ActionBar.ActionBarMenuSlider;
 import org.telegram.ui.ActionBar.ActionBarPopupWindow;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.blur3.drawable.BlurredBackgroundDrawable;
+import org.telegram.utils.glass.GlassDrawable;
 
 import java.util.ArrayList;
 
@@ -143,9 +144,42 @@ public class PopupSwipeBackLayout extends FrameLayout {
         return (child != null && child.getBackground() instanceof BlurredBackgroundDrawable) || isParentBlurred();
     }
 
+    /**
+     * On glass (a menu bubble) the pages have no background: the main page fades out and the nested one fades
+     * in instead of covering it with the menu's color.
+     */
+    private boolean foregroundOnGlass;
+
+    public void setForegroundOnGlass(boolean onGlass) {
+        if (foregroundOnGlass != onGlass) {
+            foregroundOnGlass = onGlass;
+            invalidate();
+        }
+    }
+
+    /** Whether the parent draws the glass behind transparent menu pages. */
+    public boolean isForegroundOnGlass() {
+        return foregroundOnGlass || getParent() instanceof ActionBarPopupWindow.ActionBarPopupWindowLayout
+                && ((ActionBarPopupWindow.ActionBarPopupWindowLayout) getParent()).getBackgroundDrawable() instanceof GlassDrawable;
+    }
+
     @Override
     protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
         int i = indexOfChild(child);
+        if (isForegroundOnGlass()) {
+            // the main page is gone by the middle of the slide, so the two never read over each other
+            final float alpha = i == 0 ? 1f - Math.min(1f, transitionProgress * 2f) : Math.max(0f, transitionProgress * 2f - 1f);
+            if (alpha <= 0) {
+                return false;
+            }
+            if (alpha >= 1) {
+                return super.drawChild(canvas, child, drawingTime);
+            }
+            final int s = canvas.saveLayerAlpha(child.getX(), child.getY(), child.getX() + child.getWidth(), child.getY() + child.getHeight(), (int) (0xFF * alpha));
+            final boolean b = super.drawChild(canvas, child, drawingTime);
+            canvas.restoreToCount(s);
+            return b;
+        }
         int s = canvas.save();
         boolean hasBlur = isBlurredChildOrParent(child);
         if (i != 0 && !hasBlur) {
@@ -199,7 +233,7 @@ public class PopupSwipeBackLayout extends FrameLayout {
         if (foregroundView != null) {
             foregroundView.setTranslationX((1f - transitionProgress) * getWidth());
         }
-        if (isBlurredChildOrParent(foregroundView)) {
+        if (!isForegroundOnGlass() && isBlurredChildOrParent(foregroundView)) {
             backgroundView.setAlpha(1f - transitionProgress);
             if (foregroundView != null) {
                 foregroundView.setAlpha(transitionProgress);
@@ -241,6 +275,10 @@ public class PopupSwipeBackLayout extends FrameLayout {
 
     public boolean isForegroundOpen() {
         return transitionProgress > 0;
+    }
+
+    public boolean isClosingToBackground() {
+        return toProgress == 0f || transitionProgress <= 0f;
     }
 
     @Override
@@ -336,8 +374,9 @@ public class PopupSwipeBackLayout extends FrameLayout {
                 if (f <= 0) {
                     currentForegroundIndex = -1;
                     requestLayout();
+                } else {
+                    invalidateTransforms();
                 }
-                invalidateTransforms();
                 isAnimationInProgress = false;
 
                 if (onForegroundOpen != null && Math.abs(f - 1f) < .01f) {

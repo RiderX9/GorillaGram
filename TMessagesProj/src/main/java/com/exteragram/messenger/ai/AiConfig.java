@@ -38,6 +38,11 @@ public abstract class AiConfig {
     public static final ConfigItem showResponseOnlyConfig = new ConfigItem("aiChat_showResponseOnly", ConfigItem.configTypeBool, false);
     public static final ConfigItem insertAsQuoteConfig = new ConfigItem("aiChat_insertAsQuote", ConfigItem.configTypeBool, true);
     public static final ConfigItem temperatureConfig = new ConfigItem("aiChat_temperature", ConfigItem.configTypeInt, 10);
+    public static final ConfigItem webSearchConfig = new ConfigItem("aiChat_webSearch", ConfigItem.configTypeBool, false);
+    public static final ConfigItem searchProviderConfig = new ConfigItem("aiChat_searchProvider", ConfigItem.configTypeInt, 0);
+
+
+
 
     public static boolean saveHistory;
     public static boolean useLlmProvider;
@@ -45,6 +50,8 @@ public abstract class AiConfig {
     public static boolean showResponseOnly;
     public static boolean insertAsQuote;
     public static int temperature;
+    public static boolean webSearch;
+    public static int searchProvider;
 
     private static boolean configLoaded;
 
@@ -66,6 +73,8 @@ public abstract class AiConfig {
             showResponseOnlyConfig.value = nekoPrefs.getBoolean(showResponseOnlyConfig.key, (boolean) showResponseOnlyConfig.defaultValue);
             insertAsQuoteConfig.value = nekoPrefs.getBoolean(insertAsQuoteConfig.key, (boolean) insertAsQuoteConfig.defaultValue);
             temperatureConfig.value = nekoPrefs.getInt(temperatureConfig.key, (int) temperatureConfig.defaultValue);
+            webSearchConfig.value = nekoPrefs.getBoolean(webSearchConfig.key, (boolean) webSearchConfig.defaultValue);
+            searchProviderConfig.value = nekoPrefs.getInt(searchProviderConfig.key, (int) searchProviderConfig.defaultValue);
 
             saveHistory = saveHistoryConfig.Bool();
             useLlmProvider = useLlmProviderConfig.Bool();
@@ -73,6 +82,8 @@ public abstract class AiConfig {
             showResponseOnly = showResponseOnlyConfig.Bool();
             insertAsQuote = insertAsQuoteConfig.Bool();
             temperature = temperatureConfig.Int();
+            webSearch = webSearchConfig.Bool();
+            searchProvider = searchProviderConfig.Int();
 
             configLoaded = true;
         }
@@ -85,37 +96,103 @@ public abstract class AiConfig {
         showResponseOnly = showResponseOnlyConfig.Bool();
         insertAsQuote = insertAsQuoteConfig.Bool();
         temperature = temperatureConfig.Int();
+        webSearch = webSearchConfig.Bool();
+        searchProvider = searchProviderConfig.Int();
+    }
+
+    private static long historyRevision;
+    private static String activeHistoryContext;
+
+    public static final class HistorySnapshot {
+        public final String context;
+        public final long revision;
+        public final ArrayList<Message> messages;
+
+        private HistorySnapshot(String context, long revision, ArrayList<Message> messages) {
+            this.context = context;
+            this.revision = revision;
+            this.messages = messages;
+        }
+    }
+
+    public static HistorySnapshot beginConversation(String context) {
+        synchronized (sync) {
+            if (!context.equals(activeHistoryContext)) {
+                activeHistoryContext = context;
+                historyRevision++;
+            }
+            ArrayList<Message> messages = context.equals(preferences.getString("conversationHistoryContext", null))
+                    ? getConversationHistory() : new ArrayList<>();
+            return new HistorySnapshot(context, historyRevision, messages);
+        }
+    }
+
+    public static HistorySnapshot saveConversationHistory(HistorySnapshot snapshot, ArrayList<Message> history) {
+        synchronized (sync) {
+            if (snapshot.revision != historyRevision || !snapshot.context.equals(activeHistoryContext)
+                    || !saveHistoryConfig.Bool()) {
+                return null;
+            }
+            historyRevision++;
+            boolean saved = preferences.edit().putString("conversationHistory", GSON.toJson(history))
+                    .putString("conversationHistoryContext", snapshot.context).commit();
+            return saved ? new HistorySnapshot(snapshot.context, historyRevision, new ArrayList<>()) : null;
+        }
+    }
+
+    public static boolean removeLastFromHistory(HistorySnapshot savedTurn) {
+        synchronized (sync) {
+            if (savedTurn == null || savedTurn.revision != historyRevision
+                    || !savedTurn.context.equals(activeHistoryContext)
+                    || !savedTurn.context.equals(preferences.getString("conversationHistoryContext", null))) {
+                return false;
+            }
+            removeLastFromHistory();
+            return true;
+        }
     }
 
     public static void saveConversationHistory(ArrayList<Message> history) {
-        editor.putString("conversationHistory", GSON.toJson(history)).commit();
+        synchronized (sync) {
+            historyRevision++;
+            preferences.edit().putString("conversationHistory", GSON.toJson(history))
+                    .remove("conversationHistoryContext").commit();
+        }
     }
 
     public static ArrayList<Message> getConversationHistory() {
-        Type type = new TypeToken<ArrayList<Message>>() {}.getType();
-        String json = preferences.getString("conversationHistory", null);
-        if (json == null) return new ArrayList<>();
-        try {
-            ArrayList<Message> list = GSON.fromJson(json, type);
-            return list != null ? list : new ArrayList<>();
-        } catch (Exception e) {
-            FileLog.e(e);
-            return new ArrayList<>();
+        synchronized (sync) {
+            Type type = new TypeToken<ArrayList<Message>>() {}.getType();
+            String json = preferences.getString("conversationHistory", null);
+            if (json == null) return new ArrayList<>();
+            try {
+                ArrayList<Message> list = GSON.fromJson(json, type);
+                return list != null ? list : new ArrayList<>();
+            } catch (Exception e) {
+                FileLog.e(e);
+                return new ArrayList<>();
+            }
         }
     }
 
     public static void clearConversationHistory() {
-        editor.remove("conversationHistory").commit();
+        synchronized (sync) {
+            historyRevision++;
+            preferences.edit().remove("conversationHistory").remove("conversationHistoryContext").commit();
+        }
     }
 
     public static void removeLastFromHistory() {
-        ArrayList<Message> history = getConversationHistory();
-        if (history.size() >= 2
-                && "assistant".equals(history.get(history.size() - 1).role())
-                && "user".equals(history.get(history.size() - 2).role())) {
-            history.remove(history.size() - 1);
-            history.remove(history.size() - 1);
-            saveConversationHistory(history);
+        synchronized (sync) {
+            ArrayList<Message> history = getConversationHistory();
+            if (history.size() >= 2
+                    && "assistant".equals(history.get(history.size() - 1).role())
+                    && "user".equals(history.get(history.size() - 2).role())) {
+                history.remove(history.size() - 1);
+                history.remove(history.size() - 1);
+                historyRevision++;
+                preferences.edit().putString("conversationHistory", GSON.toJson(history)).commit();
+            }
         }
     }
 
@@ -146,16 +223,25 @@ public abstract class AiConfig {
     }
 
     public static int getSelectedService() {
-        return preferences.getInt("selectedService", DEFAULT_SERVICE.hashCode());
+        return preferences.getInt("selectedService", DEFAULT_SERVICE.getLegacyHash());
+    }
+
+    public static String getSelectedServiceId() {
+        return preferences.getString("selectedServiceId", null);
     }
 
     public static void setSelectedServices(Service service) {
-        editor.putInt("selectedService", service.hashCode()).commit();
+        if (service == null) return;
+        editor.putString("selectedServiceId", service.getId())
+                .putInt("selectedService", service.getLegacyHash())
+                .commit();
         clearConversationHistory();
     }
 
     public static void clearSelectedService() {
-        editor.remove("selectedService").commit();
+        editor.remove("selectedServiceId")
+                .remove("selectedService")
+                .commit();
         clearConversationHistory();
     }
 
@@ -165,7 +251,17 @@ public abstract class AiConfig {
         if (json == null) return new ArrayList<>();
         try {
             ArrayList<Service> list = GSON.fromJson(json, type);
-            return list != null ? list : new ArrayList<>();
+            if (list == null) return new ArrayList<>();
+            boolean migrated = false;
+            for (Service s : list) {
+                if (s != null && s.ensureId()) {
+                    migrated = true;
+                }
+            }
+            if (migrated) {
+                saveServices(list);
+            }
+            return list;
         } catch (Exception e) {
             FileLog.e(e);
             return new ArrayList<>();

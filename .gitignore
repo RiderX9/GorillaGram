@@ -41,6 +41,9 @@ google-services.json
 # Diagnostic logs and memory dumps
 *.log
 *.hprof
+build_*.log
+_apk-archive-*/
+hs_err_pid*.log
 
 # Editor backups and temporary files
 *.swp

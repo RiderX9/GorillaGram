@@ -41,7 +41,6 @@ import com.radolyn.ayugram.utils.AyuMessageUtils;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.DialogObject;
-import org.telegram.messenger.FileLoader;
 import org.telegram.messenger.FileLog;
 import org.telegram.messenger.MediaController;
 import org.telegram.messenger.MessageObject;
@@ -68,7 +67,7 @@ import org.telegram.ui.Components.RecyclerListView;
 import org.telegram.ui.Components.SizeNotifierFrameLayout;
 import org.telegram.ui.Components.blur3.BlurredBackgroundDrawableViewFactory;
 import org.telegram.ui.Components.blur3.drawable.color.BlurredBackgroundColorProviderThemed;
-import org.telegram.ui.Components.blur3.source.BlurredBackgroundSourceColor;
+import org.telegram.utils.glass.source.GlassSourceColor;
 import org.telegram.ui.Components.chat.layouts.ChatActivitySideControlsButtonsLayout;
 import org.telegram.ui.Components.inset.WindowInsetsStateHolder;
 
@@ -449,7 +448,7 @@ public class AyuViewDeleted extends NekoDelegateFragment {
         emptyView.setPadding(dp(20), dp(4), dp(20), dp(6));
         frameLayout.addView(emptyView, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER));
 
-        BlurredBackgroundSourceColor pagedownSourceColor = new BlurredBackgroundSourceColor();
+        GlassSourceColor pagedownSourceColor = new GlassSourceColor();
         pagedownSourceColor.setColor(Color.TRANSPARENT);
         BlurredBackgroundDrawableViewFactory pagedownBackgroundDrawableFactory = new BlurredBackgroundDrawableViewFactory(pagedownSourceColor);
         BlurredBackgroundColorProviderThemed pagedownColorProvider = new BlurredBackgroundColorProviderThemed(getResourceProvider(), Theme.key_chat_messagePanelBackground);
@@ -791,20 +790,11 @@ public class AyuViewDeleted extends NekoDelegateFragment {
                 } else if (option == OPTION_COPY_PHOTO_AS_STICKER) {
                     MessageHelper.addMessageToClipboardAsSticker(msg, () -> BulletinFactory.of(this).createCopyBulletin(getString(R.string.PhotoCopied)).show());
                 } else if (option == OPTION_SAVE_TO_GALLERY) {
-                    String path = null;
-                    if (!TextUtils.isEmpty(msg.messageOwner.attachPath)) {
-                        File temp = new File(msg.messageOwner.attachPath);
-                        if (temp.exists()) {
-                            path = msg.messageOwner.attachPath;
-                        }
-                    }
+                    // Same lookup as "Copy photo": it also finds the copy in Ayu's attachments folder.
+                    String path = MessageHelper.getPathToMessage(msg);
                     if (TextUtils.isEmpty(path)) {
-                        File f = FileLoader.getInstance(getCurrentAccount()).getPathToMessage(msg.messageOwner);
-                        if (f != null && f.exists()) {
-                            path = f.getPath();
-                        }
-                    }
-                    if (!TextUtils.isEmpty(path)) {
+                        BulletinFactory.of(this).createErrorBulletin(getString(R.string.PleaseDownload), getResourceProvider()).show();
+                    } else {
                         MediaController.saveFile(msg, path, getParentActivity(), msg.isVideo() ? 1 : 0, null, null, uri -> {
                             if (getParentActivity() != null) {
                                 BulletinFactory.of(this).createDownloadBulletin(

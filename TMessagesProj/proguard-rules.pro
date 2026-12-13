@@ -3,21 +3,38 @@
 -keepclassmembernames class * {
     @com.google.android.gms.common.annotation.KeepName *;
 }
+
+-keep @interface androidx.annotation.Keep
+-keep @androidx.annotation.Keep class * { *; }
+-keepclasseswithmembers class * { @androidx.annotation.Keep *; }
 -keep class com.exteragram.messenger.ExteraConfig { *; }
 -keep class com.exteragram.messenger.utils.** { *; }
 -keep class org.telegram.tgnet.** { *; }
 -keep class org.telegram.ui.** { *; }
 -keep class org.webrtc.* { *; }
 -keep class org.webrtc.audio.* { *; }
--keep class org.webrtc.voiceengine.* { *; }
 -keep class com.android.dx.** { *; }
 -keep class org.telegram.messenger.BuildVars { *; }
 -keep class org.telegram.messenger.BuildConfig { *; }
-# Subpackages were previously enumerated one by one with a single '*', which left
-# browser/utils/pip/car/audioinfo/chromecast/ringtone/wallpaper unprotected. Plugins
-# reach these reflectively (e.g. find_class("org.telegram.messenger.browser.Browser")),
-# so keep the whole tree like org.telegram.ui.** and org.telegram.tgnet.** above.
+# Plugins resolve messenger classes and members reflectively across all subpackages.
 -keep class org.telegram.messenger.** { *; }
+
+# R8 removes the constructor call of an unused library object but keeps its new-instance.
+# ART registers the finalizer at allocation, so such a Path is finalized with mNativePath == 0,
+# and on Android 6-7.1 the native Path finalizer dereferences it (SIGSEGV in FinalizerDaemon).
+# Calls to kept constructors are never dropped, and kept Path fields keep their constructed values.
+-keepclassmembers class * extends android.graphics.Path {
+    <init>(...);
+}
+-keepclassmembers,allowobfuscation class * {
+    android.graphics.Path *;
+    android.graphics.Path[] *;
+}
+
+# NotificationBadge.BADGERS holds class literals, instances are made with Class.newInstance().
+-keep class org.telegram.messenger.NotificationBadge$* implements org.telegram.messenger.NotificationBadge$Badger {
+    <init>();
+}
 -keep class org.telegram.SQLite.** { *; }
 -keep class org.telegram.tgnet.ConnectionsManager { *; }
 -keep class org.telegram.tgnet.NativeByteBuffer { *; }
@@ -44,13 +61,30 @@
     @android.webkit.JavascriptInterface <methods>;
 }
 
+-keep class org.telegram.utils.code.highlight.PrismaHighlighter {
+    private static native <methods>;
+}
+
 # https://developers.google.com/ml-kit/known-issues#android_issues
 -keep class com.google.mlkit.nl.languageid.internal.ThickLanguageIdentifier { *; }
+-keep class com.google.mlkit.nl.languageid.internal.LanguageIdentificationJni { *; }
 
 # Constant folding for resource integers may mean that a resource passed to this method appears to be unused. Keep the method to prevent this from happening.
 -keep class com.google.android.exoplayer2.upstream.RawResourceDataSource {
   public static android.net.Uri buildRawResourceUri(int);
 }
+
+# Widget sandbox methods are registered by JNI and called by native workers.
+-keep class org.telegram.utils.twidget.WidgetSandboxNative { *; }
+# The client's share (filters, gesture arbiter) in the client library: static Java_* exports, resolved by name.
+-keepclasseswithmembers,includedescriptorclasses class org.telegram.utils.twidget.WidgetClientNative {
+    native <methods>;
+}
+-keep class org.telegram.utils.twidget.WidgetSandboxBackend { *; }
+# The isolated engine process's backend (WidgetEngineService): the same JNI callbacks.
+-keep class org.telegram.utils.twidget.WidgetEngineBackend { *; }
+# The app zygote instantiates it by the name in the manifest (android:zygotePreloadName).
+-keep class org.telegram.utils.twidget.WidgetEnginePreload { *; }
 
 # Methods accessed via reflection in DefaultExtractorsFactory
 -dontnote com.google.android.exoplayer2.ext.flac.FlacLibrary
@@ -247,3 +281,10 @@
 -keepattributes *Annotation*
 -dontoptimize
 -dontobfuscate
+-dontwarn org.checkerframework.**
+-dontwarn javax.annotation.**
+-keep class io.nano.tex.** {*;}
+-keep class org.scilab.forge.jlatexmath.** { *; }
+-keep class ru.noties.jlatexmath.** { *; }
+-dontwarn org.scilab.forge.jlatexmath.**
+-keep class org.telegram.tgnet.** { *; }

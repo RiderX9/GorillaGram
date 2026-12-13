@@ -31,7 +31,7 @@ import org.telegram.ui.Cells.ChatMessageCell;
 import org.telegram.ui.Components.AvatarDrawable;
 import org.telegram.ui.Components.BackgroundGradientDrawable;
 import org.telegram.ui.Components.LayoutHelper;
-import org.telegram.ui.Components.MotionBackgroundDrawable;
+import org.telegram.utils.wallpaper.drawable.MotionBackgroundDrawable;
 
 import xyz.nextalone.nagram.NaConfig;
 
@@ -85,6 +85,7 @@ public class MessageSettingsPreviewCell extends FrameLayout {
             message.message = getString(R.string.MessagePreviewDialogMessage);
             message.date = now - 3540;
             message.edit_date = now - 3480;
+            message.forwards = 12;
             message.dialog_id = 1L;
             message.flags = 33027;
             message.from_id = new TLRPC.TL_peerUser();

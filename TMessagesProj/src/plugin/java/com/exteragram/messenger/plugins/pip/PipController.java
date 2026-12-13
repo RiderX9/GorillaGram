@@ -82,14 +82,20 @@ public class PipController {
     private final Gson gson = new Gson();
     private final ConcurrentHashMap<String, ConcurrentHashMap<String, Set<String>>> registry = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, Object> installLocks = new ConcurrentHashMap<>();
+    private final Map<String, PluginUpdate> pluginUpdates = new HashMap<>();
 
     private PipController() {
         loadRegistry();
     }
 
     public List<String> installDependencies(List<String> requirements, String pluginId, InstallerDelegate delegate) throws Exception {
+        PluginUpdate update;
+        synchronized (this) {
+            update = pluginUpdates.get(pluginId);
+        }
         LinkedHashSet<PackageRef> resolved = new LinkedHashSet<>();
         LinkedHashSet<PackageRef> sessionInstalled = new LinkedHashSet<>();
+        ArrayList<String> result = new ArrayList<>();
         try {
             notifyProgress(delegate, LocaleController.getString(R.string.PluginDependencyPreparing));
             if (requirements != null) {
@@ -104,22 +110,85 @@ public class PipController {
                     resolveAndInstall(requirement, resolved, pluginId, delegate, sessionInstalled);
                 }
             }
-            updateRegistryForPlugin(pluginId, resolved);
-            saveRegistry();
+            for (PackageRef ref : resolved) {
+                result.add(getVersionDir(ref.name, ref.version).getAbsolutePath());
+            }
+            synchronized (this) {
+                if (pluginUpdates.get(pluginId) != update) {
+                    throw new InstallationCancelledException();
+                }
+                for (String path : result) {
+                    if (!new File(path).isDirectory()) {
+                        throw new IOException("Resolved dependency directory is missing: " + path);
+                    }
+                }
+                if (update != null) {
+                    update.resolved = resolved;
+                    update.installed.addAll(sessionInstalled);
+                } else {
+                    updateRegistryForPlugin(pluginId, resolved);
+                    saveRegistry();
+                }
+            }
         } catch (Throwable t) {
             rollbackSession(sessionInstalled);
             throw t;
         } finally {
             installLocks.clear();
         }
-        ArrayList<String> result = new ArrayList<>();
-        for (PackageRef ref : resolved) {
-            result.add(getVersionDir(ref.name, ref.version).getAbsolutePath());
-        }
         return result;
     }
 
-    public void uninstallDependencies(String pluginId) {
+    public synchronized void beginPluginUpdate(String pluginId) {
+        if (pluginUpdates.containsKey(pluginId)) {
+            throw new IllegalStateException("Dependency update already in progress for " + pluginId);
+        }
+        // Keep the registered dependencies usable until the candidate is accepted.
+        pluginUpdates.put(pluginId, new PluginUpdate());
+    }
+
+    public synchronized boolean isPluginUpdateInProgress(String pluginId) {
+        return pluginUpdates.containsKey(pluginId);
+    }
+
+    public synchronized void finishPluginUpdate(String pluginId, boolean commit) {
+        PluginUpdate update = pluginUpdates.remove(pluginId);
+        if (update == null) {
+            return;
+        }
+        if (commit && update.resolved != null) {
+            updateRegistryForPlugin(pluginId, update.resolved);
+        } else {
+            cleanupInternal();
+        }
+        saveRegistry();
+        rollbackSession(update.installed);
+    }
+
+    public synchronized List<String> getRegisteredDependencyPaths(String pluginId) {
+        List<String> paths = new ArrayList<>();
+        for (Map.Entry<String, ConcurrentHashMap<String, Set<String>>> pkg : registry.entrySet()) {
+            for (Map.Entry<String, Set<String>> version : pkg.getValue().entrySet()) {
+                if (version.getValue().contains(pluginId)) {
+                    try {
+                        File directory = getVersionDir(pkg.getKey(), version.getKey());
+                        if (!directory.isDirectory()) {
+                            return null;
+                        }
+                        paths.add(directory.getAbsolutePath());
+                    } catch (IOException e) {
+                        FileLog.e("Invalid registered dependency path for " + pluginId, e);
+                        return null;
+                    }
+                }
+            }
+        }
+        Collections.sort(paths);
+        return paths.isEmpty() ? null : paths;
+    }
+
+    public synchronized void uninstallDependencies(String pluginId) {
+        finishPluginUpdate(pluginId, false);
         boolean changed = false;
         for (Map.Entry<String, ConcurrentHashMap<String, Set<String>>> packageEntry : registry.entrySet()) {
             ConcurrentHashMap<String, Set<String>> versions = packageEntry.getValue();
@@ -135,7 +204,7 @@ public class PipController {
         }
     }
 
-    public void cleanup() {
+    public synchronized void cleanup() {
         cleanupInternal();
         saveRegistry();
     }
@@ -347,6 +416,18 @@ public class PipController {
             }
             issue.hasWheel = true;
             String filename = file.get("filename").getAsString();
+            String requiresPython = file.has("requires_python") && !file.get("requires_python").isJsonNull()
+                    ? file.get("requires_python").getAsString() : null;
+            if (!pythonVersionSatisfies(requiresPython)) {
+                issue.hasIncompatiblePython = true;
+                if (TextUtils.isEmpty(issue.requiredPython)) {
+                    issue.requiredPython = requiresPython;
+                }
+                if (TextUtils.isEmpty(issue.exampleFilename)) {
+                    issue.exampleFilename = filename;
+                }
+                continue;
+            }
             if (!isSupportedWheel(filename)) {
                 issue.hasOnlyNativeOrPlatformWheel = true;
                 if (TextUtils.isEmpty(issue.exampleFilename)) {
@@ -373,13 +454,77 @@ public class PipController {
         return new WheelSelection(null, issue.isMeaningful() ? issue : null);
     }
 
+    /**
+     * True when a wheel file name is pure Python and therefore importable by the embedded
+     * interpreter: the python tag must cover 3.11, the ABI tag must be {@code none} or
+     * {@code abi3}, and the platform tag must be {@code any}.
+     */
     private boolean isSupportedWheel(String filename) {
         if (TextUtils.isEmpty(filename)) {
             return false;
         }
         String lower = filename.toLowerCase(Locale.US);
-        return lower.endsWith(".whl")
-                && (lower.contains("py3-none-any") || lower.contains("py2.py3-none-any") || lower.contains("py311-none-any"));
+        if (!lower.endsWith(".whl")) {
+            return false;
+        }
+        String[] parts = lower.substring(0, lower.length() - 4).split("-");
+        if (parts.length < 5) {
+            return false;
+        }
+        String pythonTag = parts[parts.length - 3];
+        String abiTag = parts[parts.length - 2];
+        String platformTag = parts[parts.length - 1];
+        return isSupportedPythonTag(pythonTag)
+                && ("none".equals(abiTag) || "abi3".equals(abiTag))
+                && "any".equals(platformTag);
+    }
+
+    /** True when the python tag of a wheel covers the running 3.11 interpreter. */
+    private boolean isSupportedPythonTag(String tag) {
+        for (String part : tag.split("\\.")) {
+            if ("py3".equals(part) || "py311".equals(part) || "cp311".equals(part)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** True when the embedded interpreter (3.11) satisfies a PEP 440 ``requires_python`` spec. */
+    private boolean pythonVersionSatisfies(String requiresPython) {
+        if (TextUtils.isEmpty(requiresPython)) {
+            return true;
+        }
+        return checkVersionSatisfies(ENV_PYTHON_VERSION, parseSpecs(requiresPython));
+    }
+
+    /** Parse a PEP 440 specifier list such as ``>=3.8,<4`` (``~=`` expands to a range). */
+    private List<VersionSpec> parseSpecs(String specsPart) {
+        ArrayList<VersionSpec> specs = new ArrayList<>();
+        if (TextUtils.isEmpty(specsPart)) {
+            return specs;
+        }
+        for (String part : specsPart.split(",")) {
+            String piece = part.trim();
+            if (piece.isEmpty()) {
+                continue;
+            }
+            Matcher matcher = SPEC_PATTERN.matcher(piece);
+            if (!matcher.find()) {
+                continue;
+            }
+            String op = matcher.group(1);
+            String version = matcher.group(2).trim();
+            if ("~=".equals(op)) {
+                specs.add(new VersionSpec(">=", version));
+                String upper = compatibleUpperBound(version);
+                if (!TextUtils.isEmpty(upper)) {
+                    specs.add(new VersionSpec("<", upper));
+                }
+            } else {
+                specs.add(new VersionSpec(op, version));
+            }
+        }
+        return specs;
     }
 
     private void downloadAndExtract(String name, String version, WheelFile wheel, InstallerDelegate delegate) throws Exception {
@@ -528,29 +673,7 @@ public class PipController {
         if (specsPart.startsWith("(") && specsPart.endsWith(")")) {
             specsPart = specsPart.substring(1, specsPart.length() - 1).trim();
         }
-        ArrayList<VersionSpec> specs = new ArrayList<>();
-        if (!TextUtils.isEmpty(specsPart)) {
-            for (String part : specsPart.split(",")) {
-                String piece = part.trim();
-                if (piece.isEmpty()) {
-                    continue;
-                }
-                Matcher matcher = SPEC_PATTERN.matcher(piece);
-                if (matcher.find()) {
-                    String op = matcher.group(1);
-                    String version = matcher.group(2).trim();
-                    if ("~=".equals(op)) {
-                        specs.add(new VersionSpec(">=", version));
-                        String upper = compatibleUpperBound(version);
-                        if (!TextUtils.isEmpty(upper)) {
-                            specs.add(new VersionSpec("<", upper));
-                        }
-                    } else {
-                        specs.add(new VersionSpec(op, version));
-                    }
-                }
-            }
-        }
+        ArrayList<VersionSpec> specs = new ArrayList<>(parseSpecs(specsPart));
         return new Requirement(normalizePackageName(name), specs, raw);
     }
 
@@ -699,13 +822,11 @@ public class PipController {
     private String normalizePackageName(String value) {
         return NORMALIZE.matcher(value.toLowerCase(Locale.US)).replaceAll("-");
     }
-    private void rollbackSession(Set<PackageRef> refs) {
-        if (refs == null || refs.isEmpty()) {
-            return;
-        }
+    private synchronized void rollbackSession(Set<PackageRef> refs) {
         for (PackageRef ref : refs) {
             ConcurrentHashMap<String, Set<String>> versions = registry.get(ref.name);
-            if (versions == null || !versions.containsKey(ref.version)) {
+            Set<String> owners = versions != null ? versions.get(ref.version) : null;
+            if ((owners == null || owners.isEmpty()) && !isStaged(ref.name, ref.version)) {
                 try {
                     deleteRecursive(getVersionDir(ref.name, ref.version));
                 } catch (IOException e) {
@@ -729,6 +850,10 @@ public class PipController {
 
     private String buildUnsupportedRequirementMessage(Requirement requirement, UnsupportedWheelIssue issue) {
         String displayName = requirement.raw != null ? requirement.raw : requirement.name;
+        if (issue.hasIncompatiblePython) {
+            return LocaleController.formatString(R.string.PluginDependencyPythonUnsupported, displayName,
+                    issue.requiredPython != null ? issue.requiredPython : ENV_PYTHON_VERSION);
+        }
         if (issue.hasOnlyNativeOrPlatformWheel) {
             return LocaleController.formatString(R.string.PluginDependencyNativeUnsupported, displayName);
         }
@@ -762,7 +887,7 @@ public class PipController {
             for (Map.Entry<String, Set<String>> versionEntry : new ArrayList<>(versions.entrySet())) {
                 String version = versionEntry.getKey();
                 Set<String> plugins = versionEntry.getValue();
-                if (plugins == null || plugins.isEmpty()) {
+                if ((plugins == null || plugins.isEmpty()) && !isStaged(packageName, version)) {
                     versions.remove(version);
                     try {
                         deleteRecursive(getVersionDir(packageName, version));
@@ -773,9 +898,24 @@ public class PipController {
             }
             if (versions.isEmpty()) {
                 registry.remove(packageName);
-                deleteRecursive(getPackageDir(packageName));
+                if (!isStaged(packageName, null)) {
+                    deleteRecursive(getPackageDir(packageName));
+                }
             }
         }
+    }
+
+    private boolean isStaged(String name, String version) {
+        for (PluginUpdate update : pluginUpdates.values()) {
+            if (update.resolved != null) {
+                for (PackageRef ref : update.resolved) {
+                    if (ref.name.equals(name) && (version == null || ref.version.equals(version))) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
     }
 
     private JsonObject getJson(String url) throws IOException {
@@ -967,6 +1107,11 @@ public class PipController {
         }
     }
 
+    private static final class PluginUpdate {
+        Set<PackageRef> resolved;
+        final Set<PackageRef> installed = new LinkedHashSet<>();
+    }
+
     private static final class PackageRef {
         final String name;
         final String version;
@@ -1004,10 +1149,12 @@ public class PipController {
         boolean hasWheel;
         boolean hasOnlyNativeOrPlatformWheel;
         boolean hasSourceDistribution;
+        boolean hasIncompatiblePython;
+        String requiredPython;
         String exampleFilename;
 
         boolean isMeaningful() {
-            return hasWheel || hasSourceDistribution;
+            return hasWheel || hasSourceDistribution || hasIncompatiblePython;
         }
 
         UnsupportedWheelIssue withVersion(String version) {

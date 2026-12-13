@@ -43,6 +43,7 @@ import com.google.android.gms.common.GooglePlayServicesUtil;
 import com.radolyn.ayugram.utils.LastSeenHelper;
 
 import org.json.JSONObject;
+import org.telegram.messenger.utils.Choreographer60FpsContent;
 import org.telegram.messenger.voip.VideoCapturerDevice;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLRPC;
@@ -65,7 +66,6 @@ import com.google.firebase.crashlytics.FirebaseCrashlytics;
 import com.exteragram.messenger.ExteraConfig;
 import com.exteragram.messenger.plugins.PluginsConstants;
 import com.exteragram.messenger.plugins.PluginsController;
-import com.exteragram.messenger.plugins.utils.NativeCrashHandler;
 
 import static android.os.Build.VERSION.SDK_INT;
 
@@ -116,6 +116,9 @@ public class ApplicationLoader extends Application {
         }
         if (applicationContext == null) {
             applicationContext = base;
+        }
+        if (org.telegram.utils.twidget.WidgetEngineService.isEngineProcess()) {
+            return;
         }
         BuildVars.loadLogsEnabled(applicationContext);
         // Keep the default handler chain (plugin crash attribution, Crashlytics) alive for main-thread crashes.
@@ -242,11 +245,6 @@ public class ApplicationLoader extends Application {
         }
         applicationInited = true;
         NativeLoader.initNativeLibs(ApplicationLoader.applicationContext);
-        try {
-            NativeCrashHandler.init(NativeCrashHandler.getCrashFlagPath());
-        } catch (Throwable e) {
-            FileLog.e(e);
-        }
 
         try {
             LocaleController.getInstance(); //TODO improve
@@ -287,6 +285,8 @@ public class ApplicationLoader extends Application {
             e.printStackTrace();
         }
 
+        LiteMode.registerBatteryReceiver();
+
         try {
             PowerManager pm = (PowerManager) ApplicationLoader.applicationContext.getSystemService(Context.POWER_SERVICE);
             isScreenOn = pm.isScreenOn();
@@ -306,6 +306,7 @@ public class ApplicationLoader extends Application {
         registerPluginLifecycleCallbacks();
         SharedPrefsHelper.init(applicationContext);
         FirebaseCrashlytics.getInstance().setCrashlyticsCollectionEnabled(!NaConfig.INSTANCE.getDisableCrashlyticsCollection().Bool());
+        PluginsController.prepareNativeRuntimeEarly();
         for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) { //TODO improve account
             UserConfig.getInstance(a).loadConfig();
             MessagesController.getInstance(a);
@@ -318,6 +319,7 @@ public class ApplicationLoader extends Application {
             if (user != null) {
                 MessagesController.getInstance(a).putUser(user, true);
                 SendMessagesHelper.getInstance(a).checkUnsentMessages();
+                FeedReports.resume(a);
             }
         }
 
@@ -333,6 +335,12 @@ public class ApplicationLoader extends Application {
             DownloadController.getInstance(a);
         }
         BillingController.getInstance().startConnection();
+        // HTML widgets: the isolated engine's process up front, after the app's own start, so that a widget's first
+        // frame does not wait for it.
+        AndroidUtilities.runOnUIThread(() -> Utilities.globalQueue.postRunnable(() -> {
+            org.telegram.utils.twidget.WidgetSandboxSession.prewarmEngine(applicationContext);
+            org.telegram.ui.Dictation.DictationLid.ensureOnStartup(applicationContext);
+        }), 3000);
     }
 
     public ApplicationLoader() {
@@ -349,6 +357,11 @@ public class ApplicationLoader extends Application {
         }
 
         super.onCreate();
+
+        // The widget engine's isolated process has no files, network or accounts: none of the client starts there.
+        if (org.telegram.utils.twidget.WidgetEngineService.isEngineProcess()) {
+            return;
+        }
 
         // AndroidUtilities must be initialized before FileLog
         final String helloWorld = AndroidUtilities.getHelloWorld();
@@ -524,6 +537,15 @@ public class ApplicationLoader extends Application {
     }
 
     // Local Push Service, TFoss implementation
+
+    //if (BuildConfig.DEBUG_PRIVATE_VERSION) {
+    //    Choreographer60FpsContent.getInstance().addFrameCallback(debugEverySecondChecks, 1);
+    //}
+
+    private final Runnable debugEverySecondChecks = () -> AndroidUtilities.runOnUIThread(() -> {
+        NotificationCenter.sanitize();
+    });
+
     public static void startPushService() {
         Utilities.stageQueue.postRunnable(ApplicationLoader::startPushServiceInternal);
     }
@@ -582,6 +604,10 @@ public class ApplicationLoader extends Application {
     @Override
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
+        // The widget engine's isolated process skips the client's start in onCreate, and so does every callback after it.
+        if (org.telegram.utils.twidget.WidgetEngineService.isEngineProcess()) {
+            return;
+        }
         try {
             LocaleController.getInstance().onDeviceConfigurationChange(newConfig);
             AndroidUtilities.checkDisplaySize(applicationContext, newConfig);

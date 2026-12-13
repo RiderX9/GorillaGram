@@ -169,7 +169,7 @@ public class ActionBarPopupWindow extends PopupWindow {
             }
             if (backgroundDrawable != null) {
                 backgroundDrawable.getPadding(bgPaddings);
-                setBackgroundColor(getThemedColor(Theme.key_actionBarDefaultSubmenuBackground));
+                ThemeBind.backgroundColor(this, Theme.key_actionBarDefaultSubmenuBackground, resourcesProvider);
             }
 
 
@@ -376,6 +376,8 @@ public class ActionBarPopupWindow extends PopupWindow {
             backgroundDrawable = drawable;
             if (backgroundDrawable != null) {
                 backgroundDrawable.getPadding(bgPaddings);
+            } else {
+                bgPaddings.setEmpty();
             }
         }
 
@@ -509,7 +511,10 @@ public class ActionBarPopupWindow extends PopupWindow {
                 int start = gapStartY - (scrollView == null ? 0 : scrollView.getScrollY());
                 int end = gapEndY - (scrollView == null ? 0 : scrollView.getScrollY());
                 boolean hasGap = false;
-                if (linearLayout.getAlpha() > 0 && linearLayout.getVisibility() == View.VISIBLE) {
+                final float glassBgAlpha = (swipeBackLayout != null && swipeBackLayout.isForegroundOnGlass())
+                        ? 1f - Math.min(1f, swipeBackLayout.transitionProgress * 2f)
+                        : 1f;
+                if (glassBgAlpha > 0f && linearLayout.getAlpha() > 0 && linearLayout.getVisibility() == View.VISIBLE) {
                     for (int i = 0; i < linearLayout.getChildCount(); i++) {
                         if (linearLayout.getChildAt(i) instanceof GapView && linearLayout.getChildAt(i).getVisibility() == View.VISIBLE) {
                             hasGap = true;
@@ -593,7 +598,7 @@ public class ActionBarPopupWindow extends PopupWindow {
                         canvas.clipPath(path);
                         for (int i = 0; i < linearLayout.getChildCount(); i++) {
                             if (linearLayout.getChildAt(i) instanceof GapView && linearLayout.getChildAt(i).getVisibility() == View.VISIBLE) {
-                                float totalAlpha = 1f;
+                                float totalAlpha = glassBgAlpha;
                                 float x = 0, y = 0;
                                 GapView child = (GapView) linearLayout.getChildAt(i);
                                 View view = child;
@@ -702,6 +707,10 @@ public class ActionBarPopupWindow extends PopupWindow {
 
         public void setOnSizeChangedListener(ActionBarPopupWindow.onSizeChangedListener onSizeChangedListener) {
             this.onSizeChangedListener = onSizeChangedListener;
+        }
+
+        public ActionBarPopupWindow.onSizeChangedListener getOnSizeChangedListener() {
+            return onSizeChangedListener;
         }
 
         public int getVisibleHeight() {
@@ -1133,7 +1142,7 @@ public class ActionBarPopupWindow extends PopupWindow {
                 windowAnimatorSet.setDuration(dismissAnimationDuration);
             } else {
                 windowAnimatorSet.playTogether(
-                        ObjectAnimator.ofFloat(viewGroup, View.TRANSLATION_Y, dp((content != null && content.shownFromBottom) ? 5 : -5)),
+                        ObjectAnimator.ofFloat(viewGroup, View.TRANSLATION_Y, viewGroup.getTranslationY() + dp((content != null && content.shownFromBottom) ? 5 : -5)),
                         ObjectAnimator.ofFloat(viewGroup, View.ALPHA, 0.0f));
                 windowAnimatorSet.setDuration(dismissAnimationDuration);
             }

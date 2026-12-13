@@ -41,12 +41,15 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.exteragram.messenger.ai.AiConfig;
 import com.exteragram.messenger.ai.AiController;
+import com.exteragram.messenger.ai.data.Role;
 import com.exteragram.messenger.ai.data.Service;
 import com.exteragram.messenger.ai.network.Client;
+import com.exteragram.messenger.ai.network.ExaSearchClient;
 import com.exteragram.messenger.ai.network.GenerationCallback;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.Emoji;
+import org.telegram.messenger.FileLog;
 import org.telegram.messenger.LinkifyPort;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.NotificationCenter;
@@ -54,10 +57,13 @@ import org.telegram.messenger.R;
 import org.telegram.messenger.SharedConfig;
 import org.telegram.messenger.Utilities;
 import org.telegram.messenger.XiaomiUtilities;
+import org.telegram.tgnet.tl.TL_iv;
+import org.telegram.ui.Components.MarkdownParser;
 import org.telegram.messenger.utils.DrawableUtils;
 import org.telegram.ui.ActionBar.ActionBarMenuItem;
 import org.telegram.ui.ActionBar.ActionBarMenuSubItem;
 import org.telegram.ui.ActionBar.ActionBarPopupWindow;
+import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.BottomSheet;
 import org.telegram.ui.ActionBar.Theme;
@@ -70,6 +76,7 @@ import org.telegram.ui.Components.BulletinFactory;
 import org.telegram.ui.Components.ColoredImageSpan;
 import org.telegram.ui.Components.CubicBezierInterpolator;
 import org.telegram.ui.Components.LayoutHelper;
+import org.telegram.ui.Components.ItemOptions;
 import org.telegram.ui.Components.LinkPath;
 import org.telegram.ui.Components.LinkSpanDrawable;
 import org.telegram.ui.Components.LoadingDrawable;
@@ -79,6 +86,7 @@ import org.telegram.ui.Components.TypingDotsDrawable;
 import org.telegram.ui.Stories.recorder.ButtonWithCounterView;
 
 import java.util.ArrayList;
+import java.util.List;
 import java.util.regex.Matcher;
 
 import tw.nekomimi.nekogram.settings.NekoTranslatorSettingsActivity;
@@ -106,7 +114,7 @@ public abstract class ResponseAlert extends BottomSheet implements NotificationC
     private final LoadingTextView loadingTextView;
     private final ButtonWithCounterView mainButton;
     private final Markwon markwon;
-    private Utilities.Callback2<String, CharSequence> onInsertPress;
+    private Utilities.Callback3<String, CharSequence, TL_iv.RichMessage> onInsertPress;
     private Utilities.CallbackReturn<URLSpan, Boolean> onLinkPress;
     private String prompt;
     private final AnimatedFloat sheetTopAnimated;
@@ -116,7 +124,11 @@ public abstract class ResponseAlert extends BottomSheet implements NotificationC
     private final FrameLayout textViewContainer;
     private final ThinkingDotsView thinkingDotsView;
     private boolean thinkingVisible;
+    private boolean turnSaved;
     private boolean useHistory;
+    private boolean allowWebSearch;
+    private boolean canOfferWebSearch;
+    private List<ExaSearchClient.Source> searchSources = new ArrayList<>();
 
     @Override
     protected boolean canDismissWithSwipe() {
@@ -260,13 +272,20 @@ public abstract class ResponseAlert extends BottomSheet implements NotificationC
 
     public static ResponseAlert showAlert(BaseFragment fragment, Client client, String prompt, boolean useHistory, boolean noForwards,
                                           Utilities.CallbackReturn<URLSpan, Boolean> onLinkPress, Runnable onDismiss,
-                                          Utilities.Callback2<String, CharSequence> onInsertPress) {
+                                          Utilities.Callback3<String, CharSequence, TL_iv.RichMessage> onInsertPress) {
         return showAlert(fragment, client, prompt, null, useHistory, noForwards, onLinkPress, onDismiss, onInsertPress);
     }
 
     public static ResponseAlert showAlert(BaseFragment fragment, Client client, String prompt, String imagePath, boolean useHistory, boolean noForwards,
                                           Utilities.CallbackReturn<URLSpan, Boolean> onLinkPress, final Runnable onDismiss,
-                                          Utilities.Callback2<String, CharSequence> onInsertPress) {
+                                          Utilities.Callback3<String, CharSequence, TL_iv.RichMessage> onInsertPress) {
+        return showAlert(fragment, client, prompt, imagePath, useHistory, noForwards, false, false, onLinkPress, onDismiss, onInsertPress);
+    }
+
+    public static ResponseAlert showAlert(BaseFragment fragment, Client client, String prompt, String imagePath, boolean useHistory, boolean noForwards,
+                                          boolean canOfferWebSearch, boolean allowWebSearch,
+                                          Utilities.CallbackReturn<URLSpan, Boolean> onLinkPress, final Runnable onDismiss,
+                                          Utilities.Callback3<String, CharSequence, TL_iv.RichMessage> onInsertPress) {
         ResponseAlert alert = new ResponseAlert(fragment.getContext(), client, prompt, imagePath, useHistory, fragment.getResourceProvider()) {
             @Override
             public void dismiss() {
@@ -277,6 +296,8 @@ public abstract class ResponseAlert extends BottomSheet implements NotificationC
             }
         };
         alert.setNoforwards(noForwards);
+        alert.canOfferWebSearch = canOfferWebSearch && !noForwards;
+        alert.allowWebSearch = alert.canOfferWebSearch && allowWebSearch;
         alert.setFragment(fragment);
         alert.setOnLinkPress(onLinkPress);
         alert.setOnInsertPress(onInsertPress);
@@ -334,6 +355,29 @@ public abstract class ResponseAlert extends BottomSheet implements NotificationC
         } catch (Exception ignored) {
         }
         return replaceLinks(replaceMarkdownLinks(text));
+    }
+
+    /**
+     * Parses an answer as markdown so the composer can keep its formatting when it is inserted.
+     * Returns null when the answer has no renderable blocks.
+     */
+    private TL_iv.RichMessage buildRichMessage(CharSequence response) {
+        if (TextUtils.isEmpty(response)) {
+            return null;
+        }
+        try {
+            ArrayList<TL_iv.PageBlock> blocks = new ArrayList<>();
+            MarkdownParser.parse(response.toString(), blocks);
+            if (blocks.isEmpty()) {
+                return null;
+            }
+            TL_iv.RichMessage rich = new TL_iv.RichMessage();
+            rich.blocks = blocks;
+            return rich;
+        } catch (Exception e) {
+            FileLog.e(e);
+            return null;
+        }
     }
 
     private CharSequence replaceMarkdownLinks(CharSequence text) {
@@ -435,12 +479,35 @@ public abstract class ResponseAlert extends BottomSheet implements NotificationC
     }
 
     private void generate() {
+        client.stopRequest(currentRequestId);
         currentResponse = null;
+        searchSources = new ArrayList<>();
+        headerView.optionsButton.hideSubItem(5);
+        turnSaved = false;
         stopThinking();
+        loadingTextView.setText(Emoji.replaceEmoji(prompt, loadingTextView.getPaint().getFontMetricsInt(), true));
+        final boolean webSearch = allowWebSearch;
         if (AiController.getInstance().getSelected().isReasoningEnabled() && AiConfig.responseStreaming) {
             showThinking();
         }
-        currentRequestId = client.getResponse(prompt, useHistory, AiConfig.responseStreaming, imagePath, new GenerationCallback() {
+        currentRequestId = client.getResponse(prompt, useHistory, AiConfig.responseStreaming, imagePath, webSearch, new GenerationCallback() {
+            @Override
+            public void onSearching() {
+                stopThinking();
+                loadingTextView.setText(LocaleController.getString(R.string.AIChatWebSearching));
+                adapter.updateMainView(loadingTextView);
+            }
+
+            @Override
+            public void onSearchSources(List<ExaSearchClient.Source> sources) {
+                searchSources = sources;
+                if (sources.isEmpty()) {
+                    headerView.optionsButton.hideSubItem(5);
+                } else {
+                    headerView.optionsButton.showSubItem(5);
+                }
+            }
+
             @Override
             public void onThinking() {
                 showThinking();
@@ -451,6 +518,7 @@ public abstract class ResponseAlert extends BottomSheet implements NotificationC
                 if (TextUtils.isEmpty(response)) return;
                 stopThinking();
                 currentResponse = response;
+                turnSaved = client.hasSavedTurn(currentRequestId);
                 setFormattedResponse(response);
                 adapter.updateMainView(textViewContainer);
                 updateMainButton(false);
@@ -461,6 +529,7 @@ public abstract class ResponseAlert extends BottomSheet implements NotificationC
                 if (TextUtils.isEmpty(chunk)) return;
                 stopThinking();
                 currentResponse = chunk;
+                turnSaved = client.hasSavedTurn(currentRequestId);
                 setFormattedResponse(chunk);
                 adapter.updateMainView(textViewContainer);
             }
@@ -468,7 +537,12 @@ public abstract class ResponseAlert extends BottomSheet implements NotificationC
             @Override
             public void onError(int code, String message) {
                 stopThinking();
-                AiController.showErrorBulletin(containerView, resourcesProvider, code);
+                turnSaved = false;
+                if (webSearch) {
+                    BulletinFactory.of((FrameLayout) containerView, resourcesProvider).createErrorBulletin(message).show();
+                } else {
+                    AiController.showErrorBulletin(containerView, resourcesProvider, code);
+                }
                 adapter.updateMainView(textViewContainer);
                 updateMainButton(false, true);
             }
@@ -540,7 +614,7 @@ public abstract class ResponseAlert extends BottomSheet implements NotificationC
         this.onLinkPress = onLinkPress;
     }
 
-    private void setOnInsertPress(Utilities.Callback2<String, CharSequence> onInsertPress) {
+    private void setOnInsertPress(Utilities.Callback3<String, CharSequence, TL_iv.RichMessage> onInsertPress) {
         this.onInsertPress = onInsertPress;
     }
 
@@ -584,6 +658,7 @@ public abstract class ResponseAlert extends BottomSheet implements NotificationC
 
     @Override
     public void dismiss() {
+        client.stopRequest(currentRequestId);
         super.dismiss();
         stopThinking();
         NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.emojiLoaded);
@@ -654,19 +729,26 @@ public abstract class ResponseAlert extends BottomSheet implements NotificationC
 
     private static class PaddedAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         private final Context mContext;
+        private final FrameLayout mainContainer;
         private View mMainView;
-        private int mainViewType = 1;
 
         public PaddedAdapter(Context context, View view) {
             this.mContext = context;
-            this.mMainView = view;
+            this.mainContainer = new FrameLayout(context);
+            this.mainContainer.setLayoutParams(new RecyclerView.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT));
+            updateMainView(view);
         }
 
         public void updateMainView(View view) {
-            if (mMainView == view) return;
-            mainViewType++;
+            if (view == null || mMainView == view) return;
             mMainView = view;
-            notifyItemChanged(1);
+            if (view.getParent() instanceof ViewGroup) {
+                ((ViewGroup) view.getParent()).removeView(view);
+            }
+            mainContainer.removeAllViews();
+            mainContainer.addView(view, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
         }
 
         @Override
@@ -676,7 +758,7 @@ public abstract class ResponseAlert extends BottomSheet implements NotificationC
 
         @Override
         public int getItemViewType(int position) {
-            return position == 0 ? 0 : mainViewType;
+            return position == 0 ? 0 : 1;
         }
 
         @NonNull
@@ -693,7 +775,10 @@ public abstract class ResponseAlert extends BottomSheet implements NotificationC
                 };
                 return new RecyclerListView.Holder(spacer);
             }
-            return new RecyclerListView.Holder(mMainView);
+            if (mainContainer.getParent() instanceof ViewGroup) {
+                ((ViewGroup) mainContainer.getParent()).removeView(mainContainer);
+            }
+            return new RecyclerListView.Holder(mainContainer);
         }
 
         @Override
@@ -710,6 +795,8 @@ public abstract class ResponseAlert extends BottomSheet implements NotificationC
         private final View shadow;
         private final LinearLayout subtitleView;
         private final AnimatedTextView titleTextView;
+        private final LinearLayout titleRow;
+        private final ImageView roleArrow;
 
         public HeaderView(Context context) {
             super(context);
@@ -736,7 +823,7 @@ public abstract class ResponseAlert extends BottomSheet implements NotificationC
             insertButton.setVisibility(GONE);
             insertButton.setOnClickListener(v -> {
                 if (onInsertPress != null) {
-                    onInsertPress.run(prompt, formatResponse(currentResponse));
+                    onInsertPress.run(prompt, formatResponse(currentResponse), buildRichMessage(currentResponse));
                 }
                 dismiss();
             });
@@ -757,6 +844,8 @@ public abstract class ResponseAlert extends BottomSheet implements NotificationC
             if (useHistory) {
                 optionsButton.addSubItem(4, R.drawable.menu_reply, LocaleController.getString(R.string.Reply));
             }
+            optionsButton.addSubItem(5, R.drawable.msg_language, LocaleController.getString(R.string.AIChatWebSearchSources));
+            optionsButton.hideSubItem(5);
             optionsButton.setShowedFromBottom(false);
             optionsButton.setOnClickListener(v -> optionsButton.toggleSubMenu());
             optionsButton.setDelegate(id -> handleOptionClick(id, context));
@@ -766,10 +855,26 @@ public abstract class ResponseAlert extends BottomSheet implements NotificationC
             titleTextView.setTextColor(getThemedColor(Theme.key_dialogTextBlack));
             titleTextView.setTextSize(AndroidUtilities.dp(20));
             titleTextView.setTypeface(AndroidUtilities.bold());
-            titleTextView.setText(LocaleController.getString(R.string.AIChat));
+            titleTextView.setText(AiController.getInstance().getSelectedRole().getName());
+            titleTextView.setMaxWidth(Math.max(AndroidUtilities.dp(60), AndroidUtilities.displaySize.x - AndroidUtilities.dp(22) - AndroidUtilities.dp(112) - AndroidUtilities.dp(2)));
             titleTextView.setPivotX(0f);
             titleTextView.setPivotY(0f);
-            addView(titleTextView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 30f, Gravity.TOP | Gravity.LEFT, 22f, 20f, 22f, 0f));
+            titleTextView.setOnClickListener(v -> openRoleSelect());
+
+            roleArrow = new ImageView(context);
+            roleArrow.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+            roleArrow.setImageResource(R.drawable.ic_arrow_drop_down);
+            roleArrow.setColorFilter(new PorterDuffColorFilter(getThemedColor(Theme.key_dialogTextBlack), PorterDuff.Mode.MULTIPLY));
+            roleArrow.setBackground(Theme.createSelectorDrawable(getThemedColor(Theme.key_listSelector), 1, AndroidUtilities.dp(12)));
+            roleArrow.setContentDescription(LocaleController.getString(R.string.AIChatRoles));
+            roleArrow.setOnClickListener(v -> openRoleSelect());
+
+            titleRow = new LinearLayout(context);
+            titleRow.setOrientation(LinearLayout.HORIZONTAL);
+            titleRow.setGravity(Gravity.CENTER_VERTICAL);
+            titleRow.addView(titleTextView, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, 30, Gravity.CENTER_VERTICAL));
+            titleRow.addView(roleArrow, LayoutHelper.createLinear(24, 24, Gravity.CENTER_VERTICAL, 2, 0, 0, 0));
+            addView(titleRow, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, 30f, Gravity.TOP | Gravity.LEFT, 22f, 20f, 112f, 0f));
 
             subtitleView = new LinearLayout(context);
             subtitleView.setPivotX(0f);
@@ -836,29 +941,46 @@ public abstract class ResponseAlert extends BottomSheet implements NotificationC
                             .createCopyBulletin(LocaleController.getString(R.string.TextCopied)).show();
                 }
             } else if (id == 2) {
-                AiConfig.removeLastFromHistory();
+                if (turnSaved) {
+                    client.removeLastSavedTurn(currentRequestId);
+                }
                 adapter.updateMainView(loadingTextView);
                 updateMainButton(true);
                 generate();
             } else if (id == 3) {
                 new GenerateFromMessageBottomSheet(prompt, imagePath, fragment, context, data -> {
-                    AiConfig.removeLastFromHistory();
+                    if (turnSaved) {
+                        client.removeLastSavedTurn(currentRequestId);
+                    }
                     setPrompt(data.prompt());
                     imagePath = data.imagePath();
                     useHistory = data.useHistory();
+                    allowWebSearch = data.allowWebSearch();
                     adapter.updateMainView(loadingTextView);
                     updateMainButton(true);
                     generate();
-                }, useHistory).show();
+                }, useHistory, canOfferWebSearch).show();
             } else if (id == 4) {
-                new GenerateFromMessageBottomSheet(fragment, context, data -> {
+                new GenerateFromMessageBottomSheet("", null, fragment, context, data -> {
                     setPrompt(data.prompt());
                     imagePath = null;
                     useHistory = data.useHistory();
+                    allowWebSearch = data.allowWebSearch();
                     adapter.updateMainView(loadingTextView);
                     updateMainButton(true);
                     generate();
-                }, false).show();
+                }, false, canOfferWebSearch).show();
+            } else if (id == 5 && fragment != null && !searchSources.isEmpty()) {
+                List<ExaSearchClient.Source> sources = searchSources;
+                CharSequence[] names = new CharSequence[sources.size()];
+                for (int i = 0; i < names.length; i++) {
+                    names[i] = sources.get(i).title();
+                }
+                new AlertDialog.Builder(context, resourcesProvider)
+                        .setTitle(LocaleController.getString(R.string.AIChatWebSearchSources))
+                        .setItems(names, (dialog, index) -> AlertsCreator.showOpenUrlAlert(fragment, sources.get(index).url(), true, false, true))
+                        .setNegativeButton(LocaleController.getString(R.string.Close), null)
+                        .show();
             }
         }
 
@@ -926,6 +1048,43 @@ public abstract class ResponseAlert extends BottomSheet implements NotificationC
             popup[0].showAtLocation(containerView, Gravity.LEFT | Gravity.TOP, loc[0] - AndroidUtilities.dp(8), y);
         }
 
+        /**
+         * Suggests the built-in roles first and then the roles the user saved, so the picker stays
+         * usable before any custom role exists.
+         */
+        public void openRoleSelect() {
+            if (client.isGenerating()) return;
+            ArrayList<Role> roles = new ArrayList<>(AiController.getInstance().getSuggestedRoles());
+            for (Role role : AiController.getInstance().getRoles()) {
+                boolean exists = false;
+                for (Role existing : roles) {
+                    if (existing.getName().equals(role.getName())) {
+                        exists = true;
+                        break;
+                    }
+                }
+                if (!exists) {
+                    roles.add(role);
+                }
+            }
+            if (roles.isEmpty()) return;
+            ItemOptions options = ItemOptions.makeOptions(containerView, resourcesProvider, titleRow)
+                    .setDrawScrim(false)
+                    .setDimAlpha(0)
+                    .setGravity(LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT);
+            for (Role role : roles) {
+                options.addChecked(role.isSelected(), role.getName(), () -> {
+                    if (role.isSelected()) return;
+                    titleTextView.setText(role.getName());
+                    AiConfig.setSelectedRole(role);
+                    adapter.updateMainView(loadingTextView);
+                    updateMainButton(true);
+                    generate();
+                });
+            }
+            options.show();
+        }
+
         @Override
         public void setTranslationY(float translationY) {
             super.setTranslationY(translationY);
@@ -933,10 +1092,10 @@ public abstract class ResponseAlert extends BottomSheet implements NotificationC
             if (!hasEnoughHeight()) t = 1f;
             float interp = CubicBezierInterpolator.EASE_OUT.getInterpolation(t);
 
-            titleTextView.setScaleX(AndroidUtilities.lerp(0.85f, 1f, interp));
-            titleTextView.setScaleY(AndroidUtilities.lerp(0.85f, 1f, interp));
-            titleTextView.setTranslationY(AndroidUtilities.lerp(AndroidUtilities.dpf2(-12f), 0f, interp));
-            titleTextView.setTranslationX(AndroidUtilities.lerp(AndroidUtilities.dpf2(50f), 0f, interp));
+            titleRow.setScaleX(AndroidUtilities.lerp(0.85f, 1f, interp));
+            titleRow.setScaleY(AndroidUtilities.lerp(0.85f, 1f, interp));
+            titleRow.setTranslationY(AndroidUtilities.lerp(AndroidUtilities.dpf2(-12f), 0f, interp));
+            titleRow.setTranslationX(AndroidUtilities.lerp(AndroidUtilities.dpf2(50f), 0f, interp));
 
             subtitleView.setTranslationX(AndroidUtilities.lerp(AndroidUtilities.dpf2(50f), 0f, interp));
             subtitleView.setTranslationY(AndroidUtilities.lerp(AndroidUtilities.dpf2(-22f), 0f, interp));

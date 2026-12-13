@@ -39,36 +39,67 @@ public class ChatScrimPopupContainerLayout extends LinearLayout {
 
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-        int constrainedHeightSpec = maxHeight != 0 ? MeasureSpec.makeMeasureSpec(maxHeight, MeasureSpec.AT_MOST) : heightMeasureSpec;
-        int adjustedWidthSpec = widthMeasureSpec;
-        super.onMeasure(adjustedWidthSpec, constrainedHeightSpec);
+        final int heightMode = MeasureSpec.getMode(heightMeasureSpec);
+        final int constrainedHeightSpec = maxHeight > 0 && heightMode != MeasureSpec.EXACTLY
+                ? MeasureSpec.makeMeasureSpec(heightMode == MeasureSpec.AT_MOST
+                        ? Math.min(maxHeight, MeasureSpec.getSize(heightMeasureSpec)) : maxHeight, MeasureSpec.AT_MOST)
+                : heightMeasureSpec;
         if (popupWindowLayout == null) {
+            super.onMeasure(widthMeasureSpec, constrainedHeightSpec);
             return;
         }
 
+        final LayoutParams popupParams = (LayoutParams) popupWindowLayout.getLayoutParams();
+        final int popupMargins = popupParams.leftMargin + popupParams.rightMargin;
+        final boolean tooSmall;
+        if (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.AT_MOST) {
+            // The caller may retry with a wider limit if the menu does not fit.
+            popupWindowLayout.measure(MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED), constrainedHeightSpec);
+            tooSmall = popupWindowLayout.getMeasuredWidth() + popupMargins + getPaddingLeft() + getPaddingRight()
+                    > MeasureSpec.getSize(widthMeasureSpec);
+        } else {
+            tooSmall = false;
+        }
         if (reactionsLayout != null) {
             reactionsLayout.getLayoutParams().width = LayoutHelper.WRAP_CONTENT;
-            ((LinearLayout.LayoutParams) reactionsLayout.getLayoutParams()).rightMargin = 0;
+            ((LayoutParams) reactionsLayout.getLayoutParams()).rightMargin = 0;
         }
 
-        int maxWidth = reactionsLayout != null ? reactionsLayout.getMeasuredWidth() : 0;
-        if (popupWindowLayout.getSwipeBack() != null && popupWindowLayout.getSwipeBack().getMeasuredWidth() > maxWidth) {
-            maxWidth = popupWindowLayout.getSwipeBack().getMeasuredWidth();
+        int adjustedWidthSpec = widthMeasureSpec;
+        super.onMeasure(adjustedWidthSpec, constrainedHeightSpec);
+        final boolean closingSwipeBack = popupWindowLayout.getSwipeBack() != null && popupWindowLayout.getSwipeBack().isClosingToBackground();
+        final int effectivePopupWidth = closingSwipeBack
+                ? popupWindowLayout.getSwipeBack().getChildAt(0).getMeasuredWidth() + popupWindowLayout.getPaddingLeft() + popupWindowLayout.getPaddingRight()
+                : popupWindowLayout.getMeasuredWidth();
+        int maxWidth = Math.max(reactionsLayout != null ? reactionsLayout.getMeasuredWidth() : 0,
+                effectivePopupWidth + popupMargins);
+        if (popupWindowLayout.getSwipeBack() != null && !closingSwipeBack) {
+            maxWidth = Math.max(maxWidth, popupWindowLayout.getSwipeBack().getMeasuredWidth());
         }
-        if (popupWindowLayout.getMeasuredWidth() > maxWidth) {
-            maxWidth = popupWindowLayout.getMeasuredWidth();
+        if (popupWindowLayout.getVisibility() == GONE) {
+            for (FrameLayout view : bottomViews) {
+                if (view != null && view.getVisibility() != GONE) {
+                    final LayoutParams lp = (LayoutParams) view.getLayoutParams();
+                    maxWidth = Math.max(maxWidth, view.getMeasuredWidth() + lp.leftMargin + lp.rightMargin);
+                }
+            }
+        }
+        if (reactionsLayout != null && (reactionsLayout.showCustomEmojiReaction() || closingSwipeBack)) {
+            final int widthMode = MeasureSpec.getMode(widthMeasureSpec);
+            final int widthLimit = MeasureSpec.getSize(widthMeasureSpec);
+            final int adjustedWidth = maxWidth + getPaddingLeft() + getPaddingRight();
+            adjustedWidthSpec = MeasureSpec.makeMeasureSpec(widthMode == MeasureSpec.EXACTLY ? widthLimit
+                    : widthMode == MeasureSpec.AT_MOST ? Math.min(adjustedWidth, widthLimit) : adjustedWidth,
+                    MeasureSpec.EXACTLY);
         }
 
-        if (reactionsLayout != null && reactionsLayout.showCustomEmojiReaction()) {
-            adjustedWidthSpec = MeasureSpec.makeMeasureSpec(maxWidth, MeasureSpec.EXACTLY);
-        }
-
-        boolean needsRemeasure = false;
+        boolean needsRemeasure = adjustedWidthSpec != widthMeasureSpec;
         if (reactionsLayout != null) {
             reactionsLayout.measureHint();
             int totalWidth = reactionsLayout.getTotalWidth();
             View menuContainer = (popupWindowLayout.getSwipeBack() != null ? popupWindowLayout.getSwipeBack() : popupWindowLayout).getChildAt(0);
-            int maxReactionsLayoutWidth = menuContainer.getMeasuredWidth() + AndroidUtilities.dp(16) + AndroidUtilities.dp(16) + AndroidUtilities.dp(36);
+            int menuWidth = popupWindowLayout.getVisibility() == GONE ? Math.max(AndroidUtilities.dp(220), maxWidth) : menuContainer.getMeasuredWidth();
+            int maxReactionsLayoutWidth = menuWidth + AndroidUtilities.dp(16) + AndroidUtilities.dp(16) + AndroidUtilities.dp(36);
             int hintTextWidth = reactionsLayout.getHintTextWidth();
             if (hintTextWidth > maxReactionsLayoutWidth) {
                 maxReactionsLayoutWidth = hintTextWidth;
@@ -83,8 +114,14 @@ public class ChatScrimPopupContainerLayout extends LinearLayout {
                 }
                 reactionsLayout.bigCircleOffset = Math.max(totalWidth - menuContainer.getMeasuredWidth() - AndroidUtilities.dp(36), AndroidUtilities.dp(36));
             } else if (totalWidth > maxReactionsLayoutWidth) {
-                int maxFullCount = ((maxReactionsLayoutWidth - AndroidUtilities.dp(16)) / AndroidUtilities.dp(36)) + 1;
-                int newWidth = maxFullCount * AndroidUtilities.dp(36) + AndroidUtilities.dp(8);
+                int maxFullCount = Math.max(8, ((maxReactionsLayoutWidth - AndroidUtilities.dp(16)) / AndroidUtilities.dp(36)) + 1);
+                int newWidth = maxFullCount * AndroidUtilities.dp(36) + Math.max(0, maxFullCount - 1) * AndroidUtilities.dp(2) + AndroidUtilities.dp(16);
+                int availWidth = MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.UNSPECIFIED
+                        ? newWidth
+                        : Math.max(0, MeasureSpec.getSize(widthMeasureSpec) - getPaddingLeft() - getPaddingRight());
+                if (newWidth > availWidth) {
+                    newWidth = availWidth;
+                }
                 if (hintTextWidth + AndroidUtilities.dp(24) > newWidth) {
                     newWidth = hintTextWidth + AndroidUtilities.dp(24);
                 }
@@ -100,8 +137,13 @@ public class ChatScrimPopupContainerLayout extends LinearLayout {
                 needsRemeasure = true;
             }
 
-            if (reactionsLayout.getMeasuredWidth() != maxWidth || !reactionsLayout.showCustomEmojiReaction()) {
-                int widthDiff = popupWindowLayout.getSwipeBack() != null ? popupWindowLayout.getSwipeBack().getMeasuredWidth() - popupWindowLayout.getSwipeBack().getChildAt(0).getMeasuredWidth() : 0;
+            final int menuMaxWidth = Math.max(reactionsLayout.getMeasuredWidth(), menuContainer.getMeasuredWidth() + popupMargins);
+            if (popupWindowLayout.getVisibility() == GONE) {
+                popupLayoutLeftOffset = 0.0f;
+            } else if (reactionsLayout.getMeasuredWidth() != menuMaxWidth || !reactionsLayout.showCustomEmojiReaction()) {
+                int widthDiff = popupWindowLayout.getSwipeBack() != null && !popupWindowLayout.getSwipeBack().isClosingToBackground()
+                        ? popupWindowLayout.getSwipeBack().getMeasuredWidth() - popupWindowLayout.getSwipeBack().getChildAt(0).getMeasuredWidth()
+                        : 0;
                 if (reactionsLayout.getLayoutParams().width != LayoutHelper.WRAP_CONTENT && reactionsLayout.getLayoutParams().width + widthDiff > maxWidth) {
                     widthDiff = maxWidth - reactionsLayout.getLayoutParams().width + AndroidUtilities.dp(8);
                 }
@@ -113,9 +155,11 @@ public class ChatScrimPopupContainerLayout extends LinearLayout {
                     reactionsParams.rightMargin = widthDiff;
                     needsRemeasure = true;
                 }
-                popupLayoutLeftOffset = 0.0f;
+                popupLayoutLeftOffset = (!reactionsLayout.showCustomEmojiReaction() && widthDiff == 0 && menuMaxWidth > menuContainer.getMeasuredWidth())
+                        ? (menuMaxWidth - menuContainer.getMeasuredWidth()) * 0.25f
+                        : 0.0f;
             } else {
-                float offset = (maxWidth - menuContainer.getMeasuredWidth()) * 0.25f;
+                float offset = (menuMaxWidth - menuContainer.getMeasuredWidth()) * 0.25f;
                 popupLayoutLeftOffset = offset;
                 reactionsLayout.bigCircleOffset -= (int) offset;
                 if (reactionsLayout.bigCircleOffset < AndroidUtilities.dp(36)) {
@@ -125,9 +169,11 @@ public class ChatScrimPopupContainerLayout extends LinearLayout {
             }
         }
 
-        int foregroundWidth = (popupWindowLayout.getSwipeBack() != null ? popupWindowLayout.getSwipeBack() : popupWindowLayout).getChildAt(0).getMeasuredWidth();
+        int foregroundWidth = popupWindowLayout.getVisibility() == GONE ? 0 : (popupWindowLayout.getSwipeBack() != null ? popupWindowLayout.getSwipeBack() : popupWindowLayout).getChildAt(0).getMeasuredWidth();
         int popupWidth = popupWindowLayout.getMeasuredWidth();
-        int swipeBackWidthDiff = popupWindowLayout.getSwipeBack() != null ? popupWindowLayout.getSwipeBack().getMeasuredWidth() - foregroundWidth : 0;
+        int swipeBackWidthDiff = popupWindowLayout.getSwipeBack() != null && !popupWindowLayout.getSwipeBack().isClosingToBackground()
+                ? popupWindowLayout.getSwipeBack().getMeasuredWidth() - foregroundWidth
+                : 0;
         int safeSwipeBackWidthDiff = Math.max(0, swipeBackWidthDiff);
         for (FrameLayout view : bottomViews) {
             if (view == null) {
@@ -135,7 +181,7 @@ public class ChatScrimPopupContainerLayout extends LinearLayout {
             }
             LinearLayout.LayoutParams layoutParams = (LinearLayout.LayoutParams) view.getLayoutParams();
             int newWidth;
-            if ((reactionsLayout == null || !reactionsLayout.showCustomEmojiReaction()) && view.getTag(R.id.fit_width_tag) == null) {
+            if (foregroundWidth <= 0 || ((reactionsLayout == null || !reactionsLayout.showCustomEmojiReaction()) && view.getTag(R.id.fit_width_tag) == null)) {
                 newWidth = LayoutHelper.MATCH_PARENT;
             } else {
                 newWidth = foregroundWidth + AndroidUtilities.dp(16);
@@ -162,6 +208,9 @@ public class ChatScrimPopupContainerLayout extends LinearLayout {
         updatePopupTranslation();
         if (needsRemeasure) {
             super.onMeasure(adjustedWidthSpec, constrainedHeightSpec);
+        }
+        if (tooSmall) {
+            setMeasuredDimension(getMeasuredWidthAndState() | MEASURED_STATE_TOO_SMALL, getMeasuredHeightAndState());
         }
     }
 
@@ -236,7 +285,10 @@ public class ChatScrimPopupContainerLayout extends LinearLayout {
     }
 
     public void setMaxHeight(int maxHeight) {
-        this.maxHeight = maxHeight;
+        if (this.maxHeight != maxHeight) {
+            this.maxHeight = maxHeight;
+            requestLayout();
+        }
     }
 
     public void setExpandSize(float expandSize) {

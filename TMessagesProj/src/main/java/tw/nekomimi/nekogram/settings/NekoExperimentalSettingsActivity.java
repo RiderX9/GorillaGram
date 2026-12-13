@@ -44,6 +44,11 @@ import xyz.nextalone.nagram.NaConfig;
 @SuppressWarnings("unused")
 public class NekoExperimentalSettingsActivity extends BaseNekoXSettingsActivity {
 
+    @Override
+    protected boolean useSimpleActionBar() {
+        return true;
+    }
+
     private ListAdapter listAdapter;
 
     @Override
@@ -70,13 +75,20 @@ public class NekoExperimentalSettingsActivity extends BaseNekoXSettingsActivity 
     // General
     private final AbstractConfigCell headerGeneral = cellGroup.appendCell(new ConfigCellHeader(getString(R.string.General)));
     private final AbstractConfigCell backAnimationStyleRow = cellGroup.appendCell(new ConfigCellSelectBox(null, NaConfig.INSTANCE.getBackAnimationStyle(),
-            new String[]{
+            Build.VERSION.SDK_INT >= 34 ? new String[]{
                     getString(R.string.BackAnimationClassic),
                     getString(R.string.BackAnimationSpring),
                     getString(R.string.BackAnimationPredictive),
+            } : new String[]{
+                    getString(R.string.BackAnimationClassic),
+                    getString(R.string.BackAnimationSpring),
             }, null));
     private final AbstractConfigCell springAnimationCrossfadeRow = cellGroup.appendCell(new ConfigCellTextCheck(NaConfig.INSTANCE.getSpringAnimationCrossfade()));
-    private final AbstractConfigCell sendLockedCustomEmojiAsStickerRow = cellGroup.appendCell(new ConfigCellTextCheck(NaConfig.INSTANCE.getSendLockedCustomEmojiAsSticker(), getString(R.string.SendLockedCustomEmojiAsStickerInfo)));
+    private final AbstractConfigCell sendPremiumEmojisRow = cellGroup.appendCell(new ConfigCellSelectBox(null, NaConfig.INSTANCE.getSendPremiumEmojis(), new String[]{
+            getString(R.string.SendPremiumEmojisOff),
+            getString(R.string.SendPremiumEmojisSticker),
+            getString(R.string.SendPremiumEmojisLocal),
+    }, null));
     private final AbstractConfigCell unlimitedPinnedDialogsRow = cellGroup.appendCell(new ConfigCellTextCheck(NekoConfig.unlimitedPinnedDialogs, getString(R.string.UnlimitedPinnedDialogsAbout)));
     private final AbstractConfigCell unlimitedFavedStickersRow = cellGroup.appendCell(new ConfigCellTextCheck(NekoConfig.unlimitedFavedStickers, getString(R.string.UnlimitedFavoredStickersAbout)));
     private final AbstractConfigCell draggableBottomBarRow = cellGroup.appendCell(new ConfigCellTextCheck(NaConfig.INSTANCE.getDraggableBottomBar(), getString(R.string.DraggableBottomBarNotice)));

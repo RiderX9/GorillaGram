@@ -10,7 +10,6 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
-import android.graphics.Path;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
 import android.graphics.RectF;
@@ -493,7 +492,7 @@ public class CaptionPhotoViewer extends CaptionContainerView {
         hint.setTranslationY((-Math.min(dp(34), getEditTextHeight()) - dp(14)) * (isAtTop() ? -1.0f : 1.0f));
         hint.setText(text);
         final int iconResId = value > 0 ? R.raw.fire_on : R.raw.fire_off;
-        RLottieDrawable icon = new RLottieDrawable(iconResId, "" + iconResId, dp(34), dp(34));
+        RLottieDrawable icon = new RLottieDrawable(iconResId, dp(34), dp(34));
         icon.start();
         hint.setIcon(icon);
         hint.show();
@@ -525,12 +524,12 @@ public class CaptionPhotoViewer extends CaptionContainerView {
 
     @Override
     protected int getCaptionDefaultLimit() {
-        return MessagesController.getInstance(currentAccount).captionLengthLimitDefault;
+        return MessagesController.getInstance(currentAccount).config.captionLengthLimitDefault.get();
     }
 
     @Override
     protected int getCaptionPremiumLimit() {
-        return MessagesController.getInstance(currentAccount).captionLengthLimitPremium;
+        return MessagesController.getInstance(currentAccount).config.captionLengthLimitPremium.get();
     }
 
     @Override
@@ -698,7 +697,7 @@ public class CaptionPhotoViewer extends CaptionContainerView {
 
     private boolean shownAiButton;
     private void showAiButton(boolean show_) {
-        final boolean show = show_ && !NaConfig.INSTANCE.getHideAiEditor().Bool();
+        final boolean show = show_;
 
         if (shownAiButton == show) return;
         if (show) {
